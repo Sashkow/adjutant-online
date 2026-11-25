@@ -1,7 +1,7 @@
 ## 1. The full branch
 
-- [ ] 1.1 Make sure `main` holds the latest work (merge `readme-credits` if it is to be included), then create `full` from `main` and push it
-- [ ] 1.2 On `full`: change `.github/workflows/pages.yml` to trigger on pushes to `full`
+- [x] 1.1 Make sure `main` holds the latest work (merge `readme-credits` if it is to be included), then create `full` from `main` and push it (`full` was pushed at `1a1a0f8` on 2026-11-23; `readme-credits` is an ancestor of it)
+- [x] 1.2 On `full`: change `.github/workflows/pages.yml` to trigger on pushes to `full`
 - [ ] 1.3 In the repository settings, check which branches the `github-pages` environment may deploy from, and allow `full` if needed
 - [ ] 1.4 Push to `full` and see one Pages deployment succeed and the page load
 
@@ -19,7 +19,7 @@
 - [x] 3.4 Write `scripts/install-skills.sh`: copy with the path written in, keep a dated copy of a skill that differs, add the `/respell` hook, `--remove`, and a report of what was done; handle a settings file that cannot be parsed
 - [x] 3.5 Test the script against a temporary `CLAUDE_CONFIG_DIR`: fresh install, second run, an edited skill, a broken settings file, removal
 - [x] 3.6 Point `npm run build:vscode` at `skills/clear-speech/SKILL.md`
-- [ ] 3.7 Run the script on this machine from `full`; check `/spell`, `/respell`, a narrated task and `/adjutant-online`
+- [x] 3.7 Run the script on this machine from `full`; check `/spell`, `/respell`, a narrated task and `/adjutant-online` (superseded by decision 11: all five skills are on `main` and are installed on this machine from a clone of `main`; the owner chose on 2026-11-25 not to re-install them from `full`)
 
 ## 4. Slim the main branch (on a working branch from `main`)
 
@@ -39,7 +39,7 @@
 - [x] 5.3 Rewrite the README on `main`: what it is, what it reads, where text can go, switching rewording off, install, offline check, removal, credits, and installing and removing the skills, the line about the `full` branch and the one-way merge rule
 - [x] 5.4 Read the model card of the Ukrainian voice (data, licence, fine-tuning base)
 - [x] 5.5 Write the licences section of the README on `main`: the table of voices (source, model licence, data and its licence, base voice), the research-only sentence for the English voice with a link, and the sentence that "Blizzard 2013" is the Blizzard Challenge and not Blizzard Entertainment; draw no legal conclusion
-- [ ] 5.6 Put the same two sentences into the request to the manager
+- [x] 5.6 Put the same two sentences into the request to the manager (closed: the owner sent the request before this was done and dropped the task on 2026-11-25)
 
 ## 6. Check and publish
 
@@ -51,7 +51,7 @@
 - [x] 6.6 Commit the slim version on `main` and push (`3396a1a`, pushed with `full` at `1a1a0f8` on 2026-11-23)
 - [ ] 6.7 Merge `main` into `full` with `git merge -s ours`; check that `full` lost no file; push
 - [ ] 6.8 On this machine, put the checkout on `full` and check that `/adjutant-online` and a spoken notification still work
-- [ ] 6.9 Put the new commit of `main` into the request to the manager, in place of `e719f57`
+- [x] 6.9 Put the new commit of `main` into the request to the manager, in place of `e719f57` (closed: the owner sent the request before this was done and dropped the task on 2026-11-25)
 
 ## 7. Open questions to close
 
@@ -65,5 +65,5 @@
 - [x] 8.3 Add the recognition step to `scripts/offline-check.sh`
 - [x] 8.4 Rewrite the README: what is on the branch, when the microphone is open, where sound and text go, how to set voice mode up, what it adds to the licences
 - [x] 8.5 Run the listener's unit tests, the clean-copy check and the offline check again
-- [ ] 8.6 Rewrite the request to the manager for a `main` that includes voice mode
-- [ ] 8.7 Fix `LICENSE` so GitHub recognises it as MIT (remove the added paragraph about voice models)
+- [x] 8.6 Rewrite the request to the manager for a `main` that includes voice mode (closed: the owner sent the request before this was done and dropped the task on 2026-11-25)
+- [x] 8.7 Fix `LICENSE` so GitHub recognises it as MIT (remove the added paragraph about voice models)
