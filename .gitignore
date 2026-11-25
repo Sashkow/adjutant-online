@@ -7,3 +7,4 @@ dist-extension/
 *.xpi
 dist-cli/
 *.vsix
+sc1-sounds/
