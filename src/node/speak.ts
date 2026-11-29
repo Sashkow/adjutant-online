@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_PRESET } from '../effect/preset';
 import type { Settings } from '../effect/params';
@@ -13,7 +13,8 @@ import { RENDER_SAMPLE_RATE, loopCompensation } from '../effect/graph';
 import { renderOffline } from '../effect/render';
 import { decodeWav, encodeWav } from '../audio/wav';
 import { decodeState } from '../page/hash';
-import { joinWithGaps, normalisePeak, sentenceBounds, splitParagraphs, tightenPauses, trimSilence } from '../tts/text';
+import { joinWithGaps, normalisePeak, projectName, sentenceBounds, speakPaths, splitParagraphs, tightenPauses, trimSilence, type PathContext } from '../tts/text';
+import { ensureWordList } from '../tts/wordlist';
 import { createPiper, type PiperDeps } from '../tts/engines/piper';
 import { createBilingual } from '../tts/engines/ukrainian';
 import { WHERE_WAS_I } from './interrupt';
@@ -32,7 +33,7 @@ const SPOKEN_DIR = join(CACHE_DIR, 'spoken');
 /** Rendered phrases kept for reuse; notifications repeat themselves a lot. */
 const SPOKEN_KEEP = 200;
 /** Bump when the voice code changes in a way that should invalidate kept phrases. */
-const VOICE_VERSION = 23;  // 23: the two nuclear lines are prepared with the game's melody
+const VOICE_VERSION = 24;  // 24: "slash" is respelled "slaash"; 23: the two nuclear lines are prepared with the game's melody
 
 async function fetchToDisk(url: string, expectedBytes: number, onProgress: (loaded: number, total: number) => void): Promise<ArrayBuffer> {
   mkdirSync(MODEL_DIR, { recursive: true });
@@ -64,13 +65,37 @@ export function settingsFromLink(link: string | undefined): Settings {
  *  as in the game) before the first word. */
 const BLIP_LEAD_MS = 580;
 
+/** What the path phrases need to know on this machine: the home folder, "our position" and its project, and which paths are folders. */
+export function pathContext(position?: string): PathContext {
+  const home = homedir();
+  const here = position && position !== home && position !== '/' ? position : undefined;
+  let root: string | undefined;
+  if (here) {
+    try { root = execFileSync('git', ['-C', here, 'rev-parse', '--show-toplevel'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { /* not in a repository */ }
+  }
+  return {
+    home,
+    position: here,
+    projects: root && root !== home ? [{ root, name: projectName(basename(root)) }] : [],
+    isFolder: (path) => {
+      try { return statSync(path.startsWith('~/') ? home + path.slice(1) : path).isDirectory(); } catch { return undefined; }
+    },
+  };
+}
+
 /**
  * The processed speech for `text` as a WAV file on disk. Reuses an earlier rendering of the same words.
  * `lead` is the sound before the first word: the intro tone; for a piece that continues an earlier
  * one (the next paragraph of a reading) the short blip that separates paragraphs; or the double beep
  * that opens a reading.
  */
-export async function renderToFile(text: string, settings: Settings, onProgress: (loaded: number, total: number) => void = () => {}, lead: 'intro' | 'blip' | 'double-beep' = 'intro'): Promise<string> {
+export async function renderToFile(text: string, settings: Settings, onProgress: (loaded: number, total: number) => void = () => {}, lead: 'intro' | 'blip' | 'double-beep' = 'intro', position?: string): Promise<string> {
+  // File paths become phrases before anything else; the saved or shown text keeps the path.
+  await ensureWordList(text, async () => {
+    const bytes = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'tts', 'data', 'words.txt.gz'));
+    return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+  });
+  text = speakPaths(text, pathContext(position));
   if (lead !== 'intro') settings = { ...settings, introLevel: 0 };
   mkdirSync(SPOKEN_DIR, { recursive: true });
   const key = createHash('sha1').update(JSON.stringify([VOICE_VERSION, text, preparedStamp(text), settings, ...(lead === 'intro' ? [] : [lead === 'double-beep' ? 'double-beep-3' : lead])])).digest('hex');

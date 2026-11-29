@@ -49,6 +49,8 @@ speak() {  # speak <label> <sentence>
 # The time makes each sentence new, so it cannot come from the cache of spoken phrases.
 echo "2. Can the speaker make a new sentence with the network cut off?"
 speak English "Offline check at $(date +%H) hours, $(date +%M) minutes and $(date +%S) seconds."
+# A path is turned into a phrase by the speaker's own word list, which must be found on disk too.
+speak "English path" "At $(date +%H):$(date +%M):$(date +%S) the photo was at /usr/share/backgrounds/MirrorbyUdayNakade.jpg and the script at scripts/voice.sh."
 [ -f "$ukrainian" ] && speak Ukrainian "Перевірка без мережі о $(date +%H) годині, $(date +%M) хвилин і $(date +%S) секунд."
 
 if [ "$failed" = 0 ]; then echo "Result: the speaker works without the network."; else echo "Result: the offline check failed."; exit 1; fi

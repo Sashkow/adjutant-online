@@ -48,6 +48,14 @@ describe('accepting a reworded notification', async () => {
     expect(accept(original, 'I added a cache to the authentication service, and the p95 dropped by half. Wait, that changes the wording. Keep it to: I added a cache to the sign-in service and the p95 dropped by half.')).toBe('');
     expect(accept(original, 'I added a cache to the sign-in service and the 95th percentile dropped by half.')).not.toBe('');
   });
+
+  it('keeps a rewording that grew by the path phrase', () => {
+    const original = 'The photo is at /usr/share/backgrounds/MirrorbyUdayNakade.jpg.';
+    const reworded = 'The photo is at Picture file Mirror by Uday Nakade, located in the backgrounds folder of the system shared files.';
+    expect(accept(original, reworded)).toBe(reworded);
+    const merge = 'Merge conflict in src/tts/text.ts.';
+    expect(accept(merge, 'Merge conflict detected in TypeScript file text, beneath this area.')).not.toBe('');
+  });
 });
 
 describe('rewording and Ukrainian', async () => {

@@ -1,5 +1,7 @@
 import type { EngineName, WorkerRequest, WorkerResponse } from './types';
-import { MAX_CHARS, checkText, joinWithGaps, normalisePeak, sentenceBounds, splitParagraphs } from './text';
+import { MAX_CHARS, checkText, joinWithGaps, normalisePeak, sentenceBounds, speakPaths, splitParagraphs } from './text';
+import { ensureWordList } from './wordlist';
+import wordsUrl from './data/words.txt.gz?url';
 
 export type SynthStatus =
   | { phase: 'loading'; fraction: number | null }
@@ -94,7 +96,12 @@ export class Synthesizer {
         ? new SynthError('empty', 'There is no text to speak.')
         : new SynthError('too-long', `Text is limited to ${MAX_CHARS} characters.`);
     }
-    const { sentences, startsParagraph } = splitParagraphs(check.text);
+    // Paths become phrases first. The limit above applies to what was typed; if the phrases make the text
+    // longer than that, the larger place is left out. The page has no working folder or projects to go on.
+    await ensureWordList(check.text, async () => (await fetch(wordsUrl)).arrayBuffer());
+    let spoken = speakPaths(check.text);
+    if (spoken.length > MAX_CHARS) spoken = speakPaths(check.text, { short: true });
+    const { sentences, startsParagraph } = splitParagraphs(spoken);
     if (sentences.length === 0) throw new SynthError('empty', 'There is no text to speak.');
 
     const flow = opts.flow ?? 0;

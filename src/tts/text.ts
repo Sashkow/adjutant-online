@@ -45,8 +45,9 @@ export function splitParagraphs(text: string): { sentences: string[]; startsPara
  * Spellings for the voice model only. The model leaves a long silence inside
  * some words; a spelling that sounds the same to a listener avoids it.
  * "upgrade": the p-g pair came out as "up", 185 ms of silence, "grade".
+ * "slash": two in a row ("slash slash") came out as a breathy "ph"; "slaash" is clear (listening test, 2026-11-30). A zero-width space after "slash" keeps the old spelling, for the scrambled-path joke.
  */
-const RESPELLINGS: Array<[RegExp, string]> = [[/\bupgrad/gi, 'ubgrad']];
+const RESPELLINGS: Array<[RegExp, string]> = [[/\bupgrad/gi, 'ubgrad'], [/\bslash(?!\u200b)/gi, 'slaash']];
 
 /** The text as the voice model should be given it. Keeps a leading capital. */
 export function respell(text: string): string {
@@ -197,4 +198,314 @@ export function normalisePeak(samples: Float32Array, target = 0.9): Float32Array
   if (peak < 1e-4) return samples;
   const k = target / peak;
   return samples.map((v) => v * k);
+}
+
+// ---------------------------------------------------------------------------
+// Speakable paths. A path read as written reaches the phonemizer as slashes, dots and glued
+// names, and the voice effect blurs whatever it guessed. These functions turn each path in the
+// text into a short phrase in the Adjutant's location manner:
+//   "Goliath repair bay located in sector 4."  ->  "Picture file Mirror by Uday Nakade, located in
+//   the backgrounds folder of the system shared files."
+// ---------------------------------------------------------------------------
+
+let wordRank: Map<string, number> | null = null;
+
+/** One- and two-letter parts of a split must be one of these; "re" or "dj" would split real words ("rephrase"). */
+const SMALL_WORDS = new Set(['by', 'of', 'to', 'in', 'on', 'at', 'is', 'it', 'or', 'an', 'as', 'be', 'do', 'go', 'if', 'no', 'so', 'up', 'we', 'my', 'me', 'he', 'us', 'js']);
+/** A short part must sit next to words of at least this many letters: "mirror by", not "present at ions". */
+const SMALL_NEIGHBOUR = 5;
+
+/** The English words used to split glued names, most common first. Parsed from `words.txt.gz` once. */
+export function setWordList(words: string[]): void {
+  wordRank = new Map(words.map((w, i) => [w, i]));
+}
+
+export const hasWordList = (): boolean => wordRank !== null;
+
+/** Lower-case letters of a glued run, split into listed words at the lowest total cost; null if no split uses only listed words. */
+function segment(run: string): string[] | null {
+  if (!wordRank) return null;
+  const n = run.length;
+  const norm = Math.log(wordRank.size);
+  const best: number[] = new Array(n + 1).fill(Infinity);
+  const from: number[] = new Array(n + 1).fill(-1);
+  best[0] = 0;
+  for (let i = 1; i <= n; i++) {
+    for (let j = Math.max(0, i - 20); j < i; j++) {
+      const rank = wordRank.get(run.slice(j, i));
+      const word = run.slice(j, i);
+      if (rank === undefined || best[j] === Infinity || (word.length <= 2 && !SMALL_WORDS.has(word))) continue;
+      const cost = best[j] + Math.log((rank + 1) * norm) + 1;
+      if (cost < best[i]) { best[i] = cost; from[i] = j; }
+    }
+  }
+  if (best[n] === Infinity) return null;
+  const parts: string[] = [];
+  for (let i = n; i > 0; i = from[i]) parts.unshift(run.slice(from[i], i));
+  if (parts.length < 2) return null;
+  const sound = parts.every((w, k) => w.length > 2 || ((parts[k - 1]?.length ?? SMALL_NEIGHBOUR) >= SMALL_NEIGHBOUR && (parts[k + 1]?.length ?? SMALL_NEIGHBOUR) >= SMALL_NEIGHBOUR));
+  return sound ? parts : null;
+}
+
+/**
+ * A file or folder name as words: split at separators, digit/letter boundaries and case changes;
+ * acronyms of up to four capitals are spaced so the voice spells them; a glued lower-case run of
+ * seven or more letters that is not a word is split into listed words, if every part is listed.
+ */
+export function splitName(name: string): string {
+  const spaced = name
+    .replace(/([a-z])([A-Z])/g, '$1 $2')
+    .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
+    .replace(/([A-Za-z])(\d)/g, '$1 $2')
+    .replace(/(\d)([A-Za-z])/g, '$1 $2');
+  return spaced
+    .split(/[^A-Za-z0-9]+/)
+    .filter(Boolean)
+    .map((token) => {
+      if (/^[A-Z]{2,4}$/.test(token)) return token.split('').join(' ');
+      const lower = token.toLowerCase();
+      if (/^[a-zA-Z]{7,}$/.test(token) && !wordRank?.has(lower)) {
+        const parts = segment(lower);
+        if (parts) {
+          const joined = parts.join(' ');
+          return token[0] === token[0].toUpperCase() ? joined[0].toUpperCase() + joined.slice(1) : joined;
+        }
+      }
+      return token;
+    })
+    .join(' ');
+}
+
+const titleCase = (words: string): string => words.replace(/\b\p{L}/gu, (c) => c.toUpperCase());
+
+/** A folder's name as a spoken project name: "adjutant-online" -> "Adjutant Online". */
+export const projectName = (folderName: string): string => titleCase(splitName(folderName));
+
+const KINDS: Record<string, string[]> = {
+  'Picture file': ['jpg', 'jpeg', 'png', 'gif', 'webp', 'svg'],
+  'Sound recording': ['wav', 'mp3', 'ogg', 'flac'],
+  'Video file': ['mp4', 'webm', 'mkv'],
+  'P D F document': ['pdf'],
+  'Markdown document': ['md'],
+  'Text file': ['txt'],
+  'Word document': ['docx'],
+  'TypeScript file': ['ts', 'tsx'],
+  'JavaScript file': ['js', 'mjs', 'cjs', 'jsx'],
+  'Python script': ['py'],
+  'Shell script': ['sh'],
+  'Settings file': ['json', 'yaml', 'yml', 'toml'],
+  'Table file': ['csv'],
+  'Web page': ['html'],
+  'Style sheet': ['css'],
+  'Archive': ['zip', 'tar', 'gz', 'xpi', 'vsix'],
+  'Log file': ['log'],
+};
+const KIND_OF = new Map<string, string>(Object.entries(KINDS).flatMap(([kind, exts]) => exts.map((e) => [e, kind] as [string, string])));
+
+/** Well-known names, said by their role alone. */
+const EXACT_NAMES: Record<string, string> = {
+  'package.json': 'Package settings file',
+  'readme.md': 'Read-me file',
+  'license': 'Licence file',
+  'skill.md': 'Skill file',
+  '.gitignore': 'Git ignore list',
+  'makefile': 'Make file',
+  'dockerfile': 'Docker file',
+};
+
+/** Words that end in ".js" without being a file ("Node.js"). */
+const BRAND_JS = new Set(['node', 'next', 'nuxt', 'vue', 'three', 'express', 'ember', 'backbone', 'alpine', 'chart', 'd3', 'p5', 'socket', 'react', 'angular', 'knockout']);
+
+const baseOf = (p: string): string => p.replace(/\/+$/, '').split('/').pop() ?? '';
+const dirOf = (p: string): string => p.replace(/\/+$/, '').replace(/\/?[^/]*$/, '') || (p.startsWith('/') ? '/' : '');
+const extOf = (base: string): string => (base.lastIndexOf('.') > 0 ? base.slice(base.lastIndexOf('.') + 1).toLowerCase() : '');
+const spellOut = (letters: string): string => letters.toUpperCase().split('').join(' ');
+const upFirst = (s: string): string => (s ? s[0].toUpperCase() + s.slice(1) : s);
+
+export interface PathContext {
+  /** The home folder, for "~" and "your home folder". */
+  home?: string;
+  /** The working folder of the session that is speaking or whose notification this is: "our position". */
+  position?: string;
+  /** Projects the speaker knows, with the name to say. */
+  projects?: Array<{ root: string; name: string }>;
+  /** Whether a path names a folder, when the caller can look (a path without an extension is a folder otherwise). */
+  isFolder?: (path: string) => boolean | undefined;
+  /** Leave out the larger place; used when the result would be too long. */
+  short?: boolean;
+}
+
+/** Fixed names for system folders; "~" stands for the home folder. First, the longest match wins. */
+const PLACES: Array<[string, string]> = [
+  ['/usr/share', 'the system shared files'],
+  ['/etc', 'the system settings'],
+  ['/tmp', 'the temporary files'],
+  ['/var/log', 'the system logs'],
+  ['/usr/bin', 'the installed programs'],
+  ['/usr/local/bin', 'the installed programs'],
+  ['~/.cache', 'your cache folder'],
+  ['~/.config', 'your settings folder'],
+];
+
+const within = (path: string, dir: string): boolean => path === dir || path.startsWith(dir === '/' ? '/' : dir + '/');
+
+function join(dir: string, rel: string): string {
+  const out: string[] = dir.split('/').filter(Boolean);
+  for (const part of rel.split('/')) {
+    if (!part || part === '.') continue;
+    if (part === '..') out.pop();
+    else out.push(part);
+  }
+  return '/' + out.join('/');
+}
+
+/** How a path is said; the kind and name come first, then the place. */
+function describe(token: string, ctx: PathContext): string {
+  const home = ctx.home?.replace(/\/+$/, '') || '~';
+  const trailing = token.endsWith('/') && token.length > 1;
+  const base = baseOf(token);
+  const lowerBase = base.toLowerCase();
+  const ext = extOf(base);
+  const exact = EXACT_NAMES[lowerBase];
+  const isPlainFile = !!exact || ext !== '';
+  const folderItem = trailing || (!isPlainFile && ctx.isFolder?.(token) !== false);
+
+  // What the item is called.
+  let said: string;
+  if (folderItem) {
+    said = `${upFirst(splitName(base))} folder`;
+  } else if (exact) {
+    said = exact;
+  } else if (ext) {
+    const stem = base.slice(0, base.lastIndexOf('.')).replace(/\.tar$/i, '');
+    const kind = KIND_OF.get(ext) ?? (ext.length <= 4 ? `${spellOut(ext)} file` : `${upFirst(ext)} file`);
+    said = `${kind} ${splitName(stem)}`;
+  } else {
+    said = `File ${splitName(base)}`;
+  }
+
+  // Where it is.
+  const absolute = token.startsWith('/') || token.startsWith('~/') || token === '~';
+  const isRelative = !absolute;
+  const position = ctx.position?.replace(/\/+$/, '') || undefined;
+  const abs = token.startsWith('~/') ? home + token.slice(1) : absolute ? token : position ? join(position, token) : token;
+  const absDir = abs.replace(/\/+$/, ''); // the item itself, without a closing slash
+  const holder = dirOf(absDir); // the folder that holds the item
+
+  const places = PLACES.map(([dir, name]) => [dir.startsWith('~') ? home + dir.slice(1) : dir, name] as [string, string]);
+  const projects = (ctx.projects ?? []).map((p) => ({ root: p.root.replace(/\/+$/, ''), name: p.name }));
+  const projectOf = (path: string) => projects.filter((p) => within(path, p.root)).sort((a, b) => b.root.length - a.root.length)[0];
+  const inPosition = !!position && abs.startsWith('/') && within(holder, position);
+
+  // Relative places, from "our position".
+  if (position && abs.startsWith('/')) {
+    if (inPosition) {
+      if (holder === position) return `${said}, located at this location`;
+      const depth = holder.slice(position.length + 1).split('/').length;
+      const folder = `the ${splitName(baseOf(holder))} folder`;
+      return `${said}, located in ${folder}, ${depth === 1 ? 'directly below our position' : 'beneath this area'}`;
+    }
+    const parentOfPosition = dirOf(position);
+    if (isRelative && !folderItem) {
+      if (holder === parentOfPosition) return `${said}, located just outside our position`;
+      if (dirOf(holder) === parentOfPosition && holder !== '/') return `${said}, located in the adjacent ${splitName(baseOf(holder))} folder`;
+    }
+    const mine = projectOf(position);
+    if (mine && within(holder, mine.root) && holder !== mine.root) {
+      return `${said}, located in the ${splitName(baseOf(holder))} folder, within our defensive perimeter`;
+    }
+  }
+
+  // No position: a relative path is said by its own folder.
+  if (isRelative && !abs.startsWith('/')) {
+    const parts = token.split('/').filter((p) => p && p !== '.' && p !== '..');
+    const folders = parts.slice(0, -1);
+    if (folders.length === 0) return said;
+    return `${said}, located in the ${splitName(folders[folders.length - 1])} folder`;
+  }
+
+  // Absolute places. A file directly in a named place needs no folder.
+  const rootHolder = projects.find((p) => p.root === holder);
+  if (rootHolder) return `${said}, located in ${rootHolder.name} root`;
+  const placeHere = places.filter(([dir]) => dir === holder)[0];
+  if (placeHere) return `${said}, located in ${placeHere[1]}`;
+  if (holder === home || holder === '~') return `${said}, located in your home folder`;
+  if (holder === '/' || holder === '') return `${said}, located at the top of the file system`;
+
+  if (folderItem) {
+    // "Backgrounds folder, located in the system shared files": place the holder itself.
+    const place = placeOf(holder);
+    return `${said}, located in ${place ?? `the ${splitName(baseOf(holder))} folder`}`;
+  }
+
+  const folder = `the ${splitName(baseOf(holder))} folder`;
+  if (ctx.short) return `${said}, located in ${folder}`;
+  const above = dirOf(holder);
+  const place = placeOf(above);
+  return `${said}, located in ${folder}${place ? ` of ${place}` : ''}`;
+
+  /** The larger place named by `dir`, or null when it is only a folder. */
+  function placeOf(dir: string): string | null {
+    const project = projectOf(dir);
+    if (project) return dir === project.root ? `${project.name} root` : `the ${project.name} project`;
+    const match = places.filter(([p]) => within(dir, p)).sort((a, b) => b[0].length - a[0].length)[0];
+    if (match) return match[1];
+    if (dir === home || dir === '~') return 'your home folder';
+    if (dir === '/' || dir === '') return null;
+    return `the ${splitName(baseOf(dir))} folder`;
+  }
+}
+
+/** Looks like a path: anchored, or with a slash and a known extension, or a bare file name. */
+function isPathToken(t: string): boolean {
+  if (/:\/\//.test(t) || t.includes('//') || !/^[\w.\-@+~%/]+$/.test(t)) return false;
+  const base = baseOf(t);
+  const known = KIND_OF.has(extOf(base)) || base.toLowerCase() in EXACT_NAMES;
+  if (/^(\/|~\/|\.\/|\.\.\/)/.test(t)) {
+    if (t.slice(1).includes('/') || t.endsWith('/')) return /[A-Za-z]/.test(t);
+    return known || PLACES.some(([dir]) => dir === t); // "/clear" is a command, "/tmp" is a folder
+  }
+  if (t.includes('/')) return known && /^[^/]/.test(t);
+  if (!known) return false;
+  const stem = base.slice(0, base.lastIndexOf('.'));
+  if (!stem && base.toLowerCase() !== '.gitignore') return false;
+  if (extOf(base) === 'js' && BRAND_JS.has(stem.toLowerCase())) return false;
+  return /^[A-Za-z0-9._\-@+]+$/.test(t) && /[A-Za-z]/.test(stem || base);
+}
+
+/** True when the text holds something `speakPaths` would change; lets callers load the word list only then. */
+export function hasPath(text: string): boolean {
+  return /\S+/.test(text) && text.split(/\s+/).some((raw) => isPathToken(trimToken(raw).core));
+}
+
+function trimToken(raw: string): { lead: string; core: string; trail: string } {
+  const lead = raw.match(/^["'`(\[<]+/)?.[0] ?? '';
+  let core = raw.slice(lead.length);
+  let trail = '';
+  const strip = () => {
+    const m = core.match(/[.,;:!?)\]}"'`>]+$/);
+    if (m) { trail = m[0] + trail; core = core.slice(0, -m[0].length); }
+  };
+  strip();
+  const line = core.match(/:\d+(:\d+)?$/);
+  if (line) { core = core.slice(0, -line[0].length); strip(); }
+  return { lead, core, trail };
+}
+
+/**
+ * Replace every file path in `text` with a spoken phrase. Lines with Cyrillic letters are left
+ * alone (Ukrainian is not handled yet), and so is everything that is not clearly a path.
+ */
+export function speakPaths(text: string, context: PathContext = {}): string {
+  return text
+    .split('\n')
+    .map((line) =>
+      /[\u0400-\u04FF]/.test(line)
+        ? line
+        : line.replace(/\S+/g, (piece) => {
+            const { lead, core, trail } = trimToken(piece);
+            return isPathToken(core) ? `${lead}${describe(core, context)}${trail}` : piece;
+          }),
+    )
+    .join('\n');
 }
