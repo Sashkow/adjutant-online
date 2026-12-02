@@ -173,7 +173,7 @@ The code and documents of this repository are under the MIT licence: [LICENSE](L
 
 ### Voices
 
-Both voices come from the [rhasspy/piper-voices](https://huggingface.co/rhasspy/piper-voices) collection on Hugging Face, which is labelled MIT as a whole. They are fetched at the revision pinned in `src/tts/engines/piper.ts`.
+Both voices come from the [rhasspy/piper-voices](https://huggingface.co/rhasspy/piper-voices) collection on Hugging Face, which is labelled MIT as a whole. They are fetched at the revision pinned in `src/tts/engines/piper.ts`, and every downloaded file is checked against the SHA-256 kept in `src/tts/engines/checksums.ts`; a file that does not match is not used.
 
 | | English | Ukrainian |
 |---|---|---|
