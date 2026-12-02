@@ -8,6 +8,54 @@ v = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(v)
 
 
+class PhraseEnd(unittest.TestCase):
+    def ends(self, quiet, total, gated=0.0):
+        return v.phrase_ends(quiet, total, gated, 2.5, 120)
+
+    def test_fifty_seconds_of_speech_is_one_phrase(self):
+        self.assertIsNone(self.ends(0.0, 50.0))
+
+    def test_a_two_second_pause_does_not_split(self):
+        self.assertIsNone(self.ends(2.0, 50.0))
+
+    def test_a_three_second_pause_splits(self):
+        self.assertEqual(self.ends(3.0, 50.0), 'silence')
+
+    def test_gated_sound_still_ends_at_the_short_limit(self):
+        self.assertIsNone(self.ends(0.0, 29.0, gated=20.0))
+        self.assertEqual(self.ends(0.0, 30.0, gated=20.0), 'gated')
+
+    def test_a_request_is_cut_at_the_new_limit(self):
+        self.assertEqual(self.ends(0.0, 120.0), 'limit')
+
+    def test_a_little_computer_sound_does_not_shorten_the_limit(self):
+        self.assertIsNone(self.ends(0.0, 40.0, gated=1.0))
+
+
+class Stretches(unittest.TestCase):
+    def test_a_cut_needs_length_and_a_dip(self):
+        self.assertFalse(v.should_cut(20.0, 5))
+        self.assertFalse(v.should_cut(26.0, 1))
+        self.assertTrue(v.should_cut(26.0, 3))
+
+    def test_join_drops_words_the_overlap_said_twice(self):
+        self.assertEqual(v.join_stretches(['the method did not fail on the old data', 'on the old data it failed on the new data']),
+                         'the method did not fail on the old data it failed on the new data')
+
+    def test_join_keeps_everything_when_nothing_repeats(self):
+        self.assertEqual(v.join_stretches(['first part.', 'Second part.']), 'first part. Second part.')
+
+    def test_join_ignores_case_and_punctuation_in_the_overlap(self):
+        self.assertEqual(v.join_stretches(['we saw the data.', 'The data, again, differ.']), 'we saw the data. again, differ.')
+
+    def test_join_skips_an_empty_stretch(self):
+        self.assertEqual(v.join_stretches(['one two', '', 'three']), 'one two three')
+
+    def test_a_real_repeat_of_one_word_is_the_only_loss(self):
+        # "very very" across a cut is indistinguishable from the overlap; accepted.
+        self.assertEqual(v.join_stretches(['it was very', 'very good']), 'it was very good')
+
+
 class Gate(unittest.TestCase):
     def test_phrase_under_computer_sound_is_dropped(self):
         self.assertTrue(v.should_drop(3.0, 3.2))

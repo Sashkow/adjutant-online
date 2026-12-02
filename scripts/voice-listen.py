@@ -8,13 +8,14 @@ one line per event on standard output:
   HEARD [en] text      a phrase of the owner, in English or Ukrainian
   STOP text            a phrase like "stop" or "wait" (also touches voice/stop-requested)
   OFFLINE              the owner said "Adjutant offline"; the listener ends
+  CUT seconds          a request reached VOICE_MAX_PHRASE and was delivered as far as it went
   PAUSED               other computer sound has kept listening shut for ten seconds
   RESUMED              that sound has ended
 
 Why each phrase was kept or dropped goes to standard error. No audio is written to disk.
 Settings come from the environment, so they can be tried without editing this file:
-  VOICE_MODEL (small) VOICE_END_SILENCE (1.2 s) VOICE_TAIL (0.5 s) VOICE_MONITOR_LEVEL (30)
-  VOICE_MIN_LEVEL (350) VOICE_LOUD_FACTOR (1.8) VOICE_GATE (auto | on | off)
+  VOICE_MODEL (small) VOICE_END_SILENCE (2.5 s) VOICE_TAIL (0.5 s) VOICE_MONITOR_LEVEL (30)
+  VOICE_MAX_PHRASE (120 s)  VOICE_MIN_LEVEL (350) VOICE_LOUD_FACTOR (1.8) VOICE_GATE (auto | on | off)
 """
 import difflib
 import os
@@ -49,6 +50,45 @@ def normalise(text):
 def should_drop(gated_seconds, total_seconds):
     """True if so much of the phrase overlapped computer sound that it cannot be trusted."""
     return gated_seconds > max(0.5, 0.15 * total_seconds)
+
+
+GATED_LIMIT = 30  # a phrase that is mostly computer sound may not grow past this, so a broadcast cannot build an endless one
+
+
+def phrase_ends(quiet_seconds, total_seconds, gated_seconds, end_silence, max_phrase):
+    """Why a growing phrase ends now: 'silence', 'gated' (computer sound reached its short limit),
+    'limit' (a request reached max_phrase), or None while it goes on."""
+    if quiet_seconds >= end_silence:
+        return 'silence'
+    if should_drop(gated_seconds, total_seconds):
+        return 'gated' if total_seconds >= GATED_LIMIT else None
+    return 'limit' if total_seconds >= max_phrase else None
+
+
+STRETCH_SECONDS = 25.0   # a growing phrase is sent on for recognition in stretches of about this length
+STRETCH_OVERLAP = 5      # frames repeated at the start of the next stretch, so no word is cut in two
+
+
+def should_cut(stretch_seconds, quiet_frames):
+    """True when the stretch so far is long enough and the sound has just dipped for a moment, so a cut falls between words."""
+    return stretch_seconds >= STRETCH_SECONDS and quiet_frames >= 3
+
+
+def join_stretches(texts, longest_overlap=6):
+    """The texts of consecutive stretches as one, dropping the words that the overlap said twice."""
+    out = []
+    for text in texts:
+        words = text.split()
+        if not words:
+            continue
+        if out:
+            tail = [normalise(w) for w in out[-longest_overlap:]]
+            for n in range(min(longest_overlap, len(words), len(tail)), 0, -1):
+                if [normalise(w) for w in words[:n]] == tail[-n:]:
+                    words = words[n:]
+                    break
+        out.extend(words)
+    return ' '.join(out)
 
 
 def output_is_private(sink_name, port, muted):
@@ -128,8 +168,9 @@ def main():
     lock_file = os.path.join(cache, 'playing.lock')
 
     model_name = os.environ.get('VOICE_MODEL', 'small')
-    end_silence = float(os.environ.get('VOICE_END_SILENCE', '1.2'))
+    end_silence = float(os.environ.get('VOICE_END_SILENCE', '2.5'))
     tail = float(os.environ.get('VOICE_TAIL', '0.5'))
+    max_phrase = float(os.environ.get('VOICE_MAX_PHRASE', '120'))
     monitor_level = float(os.environ.get('VOICE_MONITOR_LEVEL', '30'))
     min_level = float(os.environ.get('VOICE_MIN_LEVEL', '350'))
     gate_mode = os.environ.get('VOICE_GATE', 'auto')
@@ -219,12 +260,16 @@ def main():
 
     phrases = queue.Queue()
     pending = {'count': 0}
+    request = {'parts': [], 'language': None, 'dropped': False}   # the stretches of the request being recognised
 
     def recognise():
         while True:
-            audio, gated, total, ended = phrases.get()
+            audio, gated, total, ended, final = phrases.get()
             try:
+                if audio is None:   # the phrase restarted: what was sent before it belongs to no request
+                    continue
                 if should_drop(gated, total):
+                    request['dropped'] = True
                     if not os.path.exists(armed_file):
                         note(f'dropped: computer sound over {gated:.1f} of {total:.1f} s')
                         continue
@@ -243,24 +288,43 @@ def main():
                     continue
                 began = time.time()
                 x = audio / 32768.0
-                _, _, probabilities = model.detect_language(x)
-                language = pick_language(probabilities)
+                if request['language'] is None:
+                    _, _, probabilities = model.detect_language(x)
+                    request['language'] = pick_language(probabilities)
+                language = request['language']   # one language for the whole request, from its first stretch
                 segments, _ = model.transcribe(
                     x, language=language, beam_size=5, vad_filter=True, condition_on_previous_text=False,
                     hotwords="Ад'ютант" if language == 'uk' else 'Adjutant')
                 segments = list(segments)
                 text = ' '.join(s.text.strip() for s in segments).strip()
-                if not segments:
+                parts = request['parts']
+                if not segments and not parts:
                     note(f'dropped: no speech in {total:.1f} s of sound')
                     continue
-                no_speech = sum(s.no_speech_prob for s in segments) / len(segments)
-                log_probability = sum(s.avg_logprob for s in segments) / len(segments)
+                no_speech = sum(s.no_speech_prob for s in segments) / len(segments) if segments else 0.0
+                log_probability = sum(s.avg_logprob for s in segments) / len(segments) if segments else 0.0
                 took = time.time() - began
                 detail = f'{total:.1f} s of sound, recognised in {took:.1f} s, {time.time() - ended:.1f} s after the last word; confidence {log_probability:.2f}, no-speech {no_speech:.2f}'
-                if is_invented(text, no_speech, log_probability):
+                if segments and is_invented(text, no_speech, log_probability):
                     note(f'dropped as invented: "{text}" ({detail})')
+                    text = ''
+                if text:
+                    kind = classify(text)
+                    if kind != 'HEARD':   # "stop" or "Adjutant offline" is acted on at once, also in the middle of a long request
+                        parts.clear()
+                        request['dropped'] = True
+                    else:
+                        parts.append(text)
+                else:
+                    kind = 'HEARD'
+                if kind == 'HEARD' and not final:
+                    note(f'stretch [{language}] "{text}" ({detail})')
                     continue
-                kind = classify(text)
+                if kind == 'HEARD':
+                    text = join_stretches(parts)
+                    if request['dropped'] or not text:
+                        note('dropped: the request had computer sound in it or nothing was said')
+                        continue
                 note(f'{kind} [{language}] "{text}" ({detail})')
                 if kind == 'OFFLINE':
                     emit('OFFLINE')
@@ -274,6 +338,8 @@ def main():
             except Exception as e:
                 note(f'recognition failed: {e}')
             finally:
+                if final:
+                    request.update(parts=[], language=None, dropped=False)
                 pending['count'] -= 1
 
     for target in (watch_output, watch_port, recognise):
@@ -292,6 +358,7 @@ def main():
     floor_levels = []          # the last eight seconds of loudness, for the noise floor
     preroll = []               # the last half second before a phrase starts
     phrase, loud_run, quiet_run, gated_frames = None, 0, 0, 0
+    stretch_from, stretch_gated = 0, 0     # where the stretch not yet sent for recognition begins, and its computer sound
     paused, was_busy, last_levels = False, False, time.time() - 27
 
     try:
@@ -329,19 +396,35 @@ def main():
                 loud_run = loud_run + 1 if loud else 0
                 if loud_run >= 3:
                     phrase, quiet_run, gated_frames = list(preroll), 0, 0
+                    stretch_from, stretch_gated = 0, 0
             else:
                 phrase.append(frame)
                 if gated:
                     gated_frames += 1
+                    stretch_gated += 1
                 elif gated_frames and gated_frames >= 0.8 * (len(phrase) - 1):
                     # Everything so far was computer sound and it has just ended: a new phrase starts here.
                     phrase, gated_frames, quiet_run = phrase[-3:], 0, 0
+                    if stretch_from:
+                        pending['count'] += 1
+                        phrases.put((None, 0.0, 0.0, now, True))
+                    stretch_from, stretch_gated = 0, 0
                 quiet_run = 0 if loud else quiet_run + 1
                 seconds = len(phrase) * FRAME_SECONDS
-                if quiet_run * FRAME_SECONDS >= end_silence or seconds >= 30:
+                ends = phrase_ends(quiet_run * FRAME_SECONDS, seconds, gated_frames * FRAME_SECONDS, end_silence, max_phrase)
+                if ends:
+                    if ends == 'limit':
+                        note(f'request cut at {seconds:.0f} s (VOICE_MAX_PHRASE)')
+                        emit(f'CUT {seconds:.0f}')
                     pending['count'] += 1
-                    phrases.put((np.concatenate(phrase), gated_frames * FRAME_SECONDS, seconds, now - quiet_run * FRAME_SECONDS))
+                    phrases.put((np.concatenate(phrase[stretch_from:]), stretch_gated * FRAME_SECONDS, (len(phrase) - stretch_from) * FRAME_SECONDS,
+                                 now - quiet_run * FRAME_SECONDS, True))
                     phrase, loud_run, preroll = None, 0, []
+                elif should_cut((len(phrase) - stretch_from) * FRAME_SECONDS, quiet_run):
+                    # A long phrase: the stretch so far goes to recognition now, while the owner goes on speaking.
+                    pending['count'] += 1
+                    phrases.put((np.concatenate(phrase[stretch_from:]), stretch_gated * FRAME_SECONDS, (len(phrase) - stretch_from) * FRAME_SECONDS, now, False))
+                    stretch_from, stretch_gated = max(0, len(phrase) - STRETCH_OVERLAP), 0
 
             busy = phrase is not None or pending['count'] > 0
             if busy != was_busy:

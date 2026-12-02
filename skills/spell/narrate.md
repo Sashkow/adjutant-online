@@ -69,7 +69,7 @@ The marks are ten, five and one minute; those already past are skipped. The scri
 
 | Situation | Her line to look for |
 |---|---|
-| Task accepted | her line for an incoming transmission |
+| Task accepted | her line for an incoming transmission; when it came from another session, "Receiving incoming transmission." and then "From <sender>." |
 | Reading the project | her line about cameras being switched on |
 | A web search gave a result | begin with "I'm picking up" and say what was found; her "here's something" where a single result stands out |
 | A place was found | her "… located in sector …" pattern, with the real place |

@@ -30,11 +30,13 @@ function cliPath() {
  * `asIs` skips the rewording step and the opening words (the voice test, which is about the sound).
  * `alert` marks a failure or a question: it opens with "Priority alert from <source>!"; anything
  * else opens with "Message from <source>.". `source` says which project or session it is about.
+ * `peer` is true for a turn that another session started; only then does the voice take a variant (part 6 of the
+ * change focus-phrase-set-apart sets it; nothing does yet, so no variant is used).
  */
-function say(text, asIs = false, alert = false, source = '') {
+function say(text, asIs = false, alert = false, source = '', peer = '') {
   if (!config().get('enabled')) return;
   log.appendLine(`say: ${text}`);
-  queue.push({ text, asIs, alert, source });
+  queue.push({ text, asIs, alert, source, peer });
   if (queue.length > MAX_QUEUE) queue = queue.slice(-MAX_QUEUE); // a burst: keep the latest
   void drain();
 }
@@ -45,7 +47,7 @@ async function drain() {
   while (queue.length) {
     const item = queue.shift();
     const worded = await clearer(item);
-    const error = await run(item.asIs ? worded : announce(worded, item));
+    const error = await run(item.asIs ? worded : announce(worded, item), item.peer ? item.source : '');
     if (error) {
       log.appendLine(`error: ${error}`);
       if (!warned) {
@@ -55,6 +57,14 @@ async function drain() {
     }
   }
   speaking = false;
+}
+
+/** The same project always sounds the same: a voice variant chosen by its name. '' (the default voice) when the source is unknown. */
+function variantFor(source) {
+  if (!source) return '';
+  let h = 0;
+  for (const ch of source.toLowerCase()) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return 'abcd'[h % 4];
 }
 
 /** The wording to speak: reworded for the voice by a model call, or the original if that is off or fails. */
@@ -69,12 +79,13 @@ async function clearer({ text, asIs }) {
  * Runs the speaker program; resolves to an error message, or '' on success. A notification has
  * priority over a reading in progress: the reading stops, and comes back when this has been said.
  */
-function run(text) {
+function run(text, source = '') {
   return new Promise((resolve) => {
     const cli = cliPath();
     if (!cli || !fs.existsSync(cli)) return resolve(`speaker program not found at "${cli}". Run "npm run build:cli" in the Adjutant Online project or set adjutantVoice.cliPath.`);
     const link = config().get('voiceLink');
-    const args = [cli, '--priority', ...(link ? ['--link', link] : []), text];
+    const variant = config().get('variants') ? variantFor(source) : ''; // `source` is empty unless sessions are talking to each other
+    const args = [cli, '--priority', ...(link ? ['--link', link] : []), ...(variant ? ['--variant', variant] : []), text];
     const child = spawn(config().get('nodePath') || 'node', args, { stdio: ['ignore', 'ignore', 'pipe'] });
     let stderr = '';
     child.stderr.on('data', (d) => { stderr += d; });
@@ -156,15 +167,19 @@ function handleEvent(file) {
     if (event.cwd === REPHRASE_DIR) return; // the rewording call itself; announcing it would loop
     // The turn that started a reading aloud: announcing it would interrupt that reading.
     if (hook.takeQuiet(event.cwd)) { log.appendLine('quiet: this turn started a reading'); return; }
+    // A turn that another session started. In voice mode the session that holds the voice reports it, so this
+    // one stays silent; otherwise it names itself and the sender.
+    const peer = hook.peerOfTurn(event.transcript_path);
+    if (peer && hook.voiceModeActive()) { log.appendLine(`quiet: turn started by ${peer.name || 'another session'}; voice mode speaks for all`); return; }
     // A turn whose length cannot be worked out is announced, so nothing long goes unreported.
     const seconds = hook.turnSeconds(event.transcript_path);
-    if (seconds !== undefined && seconds < config().get('minimumSeconds')) {
+    if (!peer && seconds !== undefined && seconds < config().get('minimumSeconds')) { // a message from a session is always reported
       log.appendLine(`quiet: Claude turn took ${Math.round(seconds)} s`);
       return;
     }
     const message = event.last_assistant_message || hook.lastAssistantText(event.transcript_path);
     const source = sourceName({ project: projectOf(event.cwd), folder: event.cwd, topic: hook.sessionTopic(event.transcript_path) });
-    say(claudeMessage(message), false, asksQuestion(message), source);
+    say(claudeMessage(message), false, asksQuestion(message), source, peer ? peer.name || 'another session' : '');
   };
   if (inWorkspace(event.cwd)) claim();
   else setTimeout(claim, FOREIGN_WINDOW_DELAY_MS);

@@ -91,6 +91,38 @@ function turnSeconds(transcriptPath, now = Date.now()) {
 }
 
 /**
+ * Who started the turn that just ended, if another session did: { name } from the transcript, or null.
+ * Claude Code records on the prompt that opens a turn `turnOrigin` ("human", "peer", ...) and `origin`
+ * ({ kind: "peer", name } for a session, { kind: "channel", server } for a channel). A peer hand-back from the
+ * session's own subagent is not another session. Checked on 2026-11-25 against 13 000 transcript entries.
+ */
+function peerOfTurn(transcriptPath) {
+  try {
+    const lines = fs.readFileSync(transcriptPath, 'utf8').trimEnd().split('\n');
+    for (let i = lines.length - 1; i >= 0; i--) {
+      if (!lines[i].includes('"turnOrigin"')) continue;
+      const entry = JSON.parse(lines[i]);
+      if (entry.type !== 'user' || entry.turnOrigin == null) continue;
+      if (entry.turnOrigin !== 'peer') return null;
+      const o = entry.origin || {};
+      if (o.handback) return null;
+      return { name: String(o.name || o.server || '') };
+    }
+  } catch { /* unreadable transcript */ }
+  return null;
+}
+
+/** True while the voice-mode listener runs: its pid file names a living process. */
+function voiceModeActive(dir = path.join(path.dirname(EVENTS_DIR), 'voice')) {
+  try {
+    const pid = Number(fs.readFileSync(path.join(dir, 'listener.pid'), 'utf8').trim());
+    if (!pid) return false;
+    process.kill(pid, 0);
+    return true;
+  } catch (e) { return !!e && e.code === 'EPERM'; }
+}
+
+/**
  * What a Claude Code session is about, from its transcript: the title the person gave it, else the
  * one Claude Code made up. Only the end of the file is read, so this stays fast for a long session.
  */
@@ -132,7 +164,7 @@ function takeQuiet(cwd, now = Date.now(), dir = QUIET_DIR) {
   } catch { return false; }
 }
 
-module.exports = { EVENTS_DIR, SETTINGS, QUIET_MAX_AGE_MS, installed, install, remove, lastAssistantText, turnSeconds, takeQuiet, sessionTopic };
+module.exports = { EVENTS_DIR, SETTINGS, QUIET_MAX_AGE_MS, installed, install, remove, lastAssistantText, turnSeconds, peerOfTurn, voiceModeActive, takeQuiet, sessionTopic };
 
 if (require.main === module) {
   const action = process.argv[2];

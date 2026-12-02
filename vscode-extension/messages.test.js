@@ -154,3 +154,14 @@ describe('the topic of a Claude Code session', async () => {
     expect(hook.sessionTopic('/nonexistent/t.jsonl')).toBe('');
   });
 });
+
+describe('messages between sessions', () => {
+  it('says a session name aloud', () => {
+    expect(messages.spokenSender('adjutant-online-96')).toBe('Adjutant online, ninety six');
+    expect(messages.spokenSender('the-diplomat')).toBe('the diplomat');
+  });
+  it('names itself and the sender', () => {
+    expect(messages.announce('Done.', { source: 'Adjutant online', peer: 'the-diplomat-2' }))
+      .toBe('Message from Adjutant online. Receiving incoming transmission from The diplomat, two. Done.');
+  });
+});

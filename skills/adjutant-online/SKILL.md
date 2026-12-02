@@ -28,6 +28,7 @@ A Monitor lasts thirty minutes at most. When it expires and voice mode was not s
 | `HEARD [en] text` / `HEARD [uk] text` | The user said this. Handle it exactly as if they had typed it, and answer aloud (below). |
 | `STOP text` | The user said "stop" or "wait". Halt what you are doing at once: `narrate.sh --stop`, no further steps of the task. Then say in one line what was done and what was not. If nothing was in progress, say "Standing by." |
 | `OFFLINE` | The user said "Adjutant offline". The listener has ended. Stop the Monitor if it still runs, say `narrate.sh --keep "Adjutant offline."`, and leave voice mode. |
+| `CUT n` | A request reached the longest allowed length (`VOICE_MAX_PHRASE`, 120 seconds by default) and was cut after n seconds; what was said up to there arrives as the `HEARD` line just before or after. Write one line on screen ("The request was cut at n seconds."). Say nothing aloud. |
 | `PAUSED` | Other sound from the computer keeps listening shut. Write one line on screen ("Listening is paused while the computer plays sound."). Say nothing aloud. |
 | `RESUMED` | Write one line on screen ("Listening has resumed."). Say nothing aloud. |
 | `ENDED …` | The listener stopped without being asked. Tell the user on screen, and offer to start it again. |
@@ -45,6 +46,10 @@ A typed message is handled as usual, and its answer is also spoken while voice m
 - **Language:** answer in the language of the phrase. For `[uk]`, read `~/.claude/skills/spell/ukrainian.md` once and speak Ukrainian; never translate the user's Ukrainian into English speech.
 - Do not repeat the user's phrase back, except in the confirmation below.
 - Between the steps of any task, check `voice.sh stop-requested`; exit status 0 means a stop was heard: halt as for the `STOP` event. (Events may reach you only between steps; this check is quicker.)
+
+## Messages from other sessions
+
+While voice mode is on, this session speaks for all. When a message reaches it from another session (not a helper agent you started yourself), say, each with `--keep`: "Receiving incoming transmission.", then "From <sender>." (a number at the end of the name in words: "Adjutant online, ninety six"), then the report in your own words, one to three sentences. The notifier does not speak the closing message of a turn that another session started, so each fact is heard once. If the report holds a question that only the user can answer, speak it with the alert opening ("Priority alert! …"). Details stay on screen.
 
 ## Requests that change something: the confirmation
 

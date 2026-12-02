@@ -132,3 +132,18 @@ describe('tailSeconds', () => {
     expect(tailSeconds({ ...DEFAULT_PRESET, echoMix: 0 })).toBeLessThan(tailSeconds({ ...DEFAULT_PRESET, echoMix: 0.4, echoFeedback: 0.5 }));
   });
 });
+
+import { VARIANT_NAMES, applyVariant } from './params';
+import { DEFAULT_PRESET as PRESET } from './preset';
+describe('voice variants', () => {
+  it('shift only the named settings, within range', () => {
+    expect(applyVariant(PRESET, 'a').pitch).toBeCloseTo(1.7);
+    expect(applyVariant(PRESET, 'b').doubleMs).toBeCloseTo(18);
+    expect(applyVariant(PRESET, 'a').formant).toBe(PRESET.formant);
+    for (const n of VARIANT_NAMES) expect(applyVariant(PRESET, n).rate).toBe(PRESET.rate);
+  });
+  it('leaves an unknown name alone', () => {
+    expect(applyVariant(PRESET, 'zzz')).toEqual(PRESET);
+    expect(applyVariant(PRESET, undefined)).toEqual(PRESET);
+  });
+});

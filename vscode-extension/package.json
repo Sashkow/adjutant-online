@@ -32,6 +32,7 @@
         "adjutantVoice.rephraseModel": { "type": "string", "default": "haiku", "description": "The Claude model used for rewording." },
         "adjutantVoice.claudePath": { "type": "string", "default": "", "description": "Path to the Claude Code program used for rewording. Empty looks for \"claude\"." },
         "adjutantVoice.voiceLink": { "type": "string", "default": "", "description": "A link from the Adjutant Online page carrying voice settings. Empty uses the default voice." },
+        "adjutantVoice.variants": { "type": "boolean", "default": true, "description": "Give each project a slightly different voice (pitch, voice size, doubling) so notifications can be told apart." },
         "adjutantVoice.cliPath": { "type": "string", "default": "", "description": "Path to the speaker program (dist-cli/say.js). Empty uses the path recorded when the extension was built." },
         "adjutantVoice.nodePath": { "type": "string", "default": "node", "description": "The Node.js program used to run the speaker." }
       }

@@ -96,18 +96,37 @@ function sourceName({ project, folder, terminal, topic } = {}) {
   return speakable(project || '') || speakable(projectFromFolder(folder)) || speakable(meaningfulTerminal(terminal)) || speakable(topic || '', 5);
 }
 
+const ONES = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen'];
+const TENS = ['', '', 'twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety'];
+function numberWords(n) {
+  if (n < 20) return ONES[n];
+  if (n < 100) return TENS[Math.floor(n / 10)] + (n % 10 ? ` ${ONES[n % 10]}` : '');
+  if (n < 1000) return `${ONES[Math.floor(n / 100)]} hundred${n % 100 ? ` ${numberWords(n % 100)}` : ''}`;
+  return String(n).split('').map((d) => ONES[Number(d)]).join(' ');
+}
+
+/** A session's name as the voice should say it: "adjutant-online-96" is "Adjutant online, ninety six". */
+function spokenSender(name) {
+  const m = /^(.*?)[\s_-]*(\d+)$/.exec(String(name || '').trim());
+  const words = (t) => speakable(t, 6);
+  if (!m || !words(m[1])) return words(String(name || ''));
+  const base = words(m[1]);
+  return `${base[0].toUpperCase()}${base.slice(1)}, ${numberWords(Number(m[2]))}`;
+}
+
 /**
  * The notification with its opening words: "Priority alert from <source>!" for a failure or a
  * question, "Message from <source>." for the rest. Ukrainian text gets Ukrainian opening words.
  * Alert words the message already opens with are not said twice.
  */
-function announce(text, { alert = false, source = '' } = {}) {
+function announce(text, { alert = false, source = '', peer = '' } = {}) {
   let body = String(text || '').trim();
   const ukrainian = /[\u0400-\u04FF]/.test(body);
   if (alert) {
     const rest = body.replace(/^(priority alert|увага)\s*[!.,:]?\s*/i, '');
     if (rest && rest !== body) body = rest[0].toUpperCase() + rest.slice(1);
   }
+  if (peer) body = ukrainian ? `Отримую вхідне повідомлення від ${spokenSender(peer)}. ${body}` : `Receiving incoming transmission from ${spokenSender(peer)}. ${body}`;
   if (ukrainian) {
     if (alert) return `Увага! ${source ? `Проєкт ${source}` : 'Інший проєкт'}. ${body}`;
     return `${source ? `Повідомлення від проєкту ${source}` : 'Повідомлення з іншого проєкту'}. ${body}`;
@@ -116,4 +135,4 @@ function announce(text, { alert = false, source = '' } = {}) {
   return alert ? `Priority alert from ${from}! ${body}` : `Message from ${from}. ${body}`;
 }
 
-module.exports = { duration, taskMessage, commandMessage, claudeMessage, program, failed, asksQuestion, meaningfulTerminal, projectFromFolder, sourceName, announce };
+module.exports = { duration, taskMessage, commandMessage, claudeMessage, program, failed, asksQuestion, meaningfulTerminal, projectFromFolder, sourceName, announce, spokenSender };

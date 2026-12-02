@@ -99,7 +99,9 @@ So when a reading has three paragraphs or more, start each paragraph with a topi
 node {{ADJUTANT_ROOT}}/dist-cli/say.js --double-beep "Receiving incoming transmission."
 ```
 
-Say it once per message that arrives, not for messages you send, and never in place of telling the user in writing what the other session said.
+This is for a session that holds the voice, a narrated task or voice mode. When no voice mode is on and no narrated task is running, do not say it (owner's request, 2026-11-25): the notification of the session announces the message, with the sender named, so a second line only adds confusion. Say it once per message that arrives, not for messages you send, and never in place of telling the user in writing what the other session said.
+
+After it, name the sender and then give the report: "From <sender>." then one to three sentences in your own words. The sender's name is spoken as the notification speaks it: a number at the end becomes words ("adjutant-online-96" is "Adjutant online, ninety six"). A session that answers a message from another session begins its own spoken closing line with its own name, said as the notification says it ("Adjutant online, three A."), so the listener knows who is speaking. It puts into its reply any question that only the user can answer, because while a session is in voice mode the other sessions' closing messages are not spoken and the question would be lost.
 
 ## What to tell the user
 

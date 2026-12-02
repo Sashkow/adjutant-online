@@ -137,3 +137,29 @@ export function diffSettings(settings: Settings, base: Settings): Partial<Settin
 export function maxSettings(): Settings {
   return Object.fromEntries(PARAM_SPECS.map((s) => [s.key, s.max])) as Settings;
 }
+
+/**
+ * Named voice variants, as offsets from the default preset (chosen by ear on 2026-11-25; see the design of
+ * the change focus-phrase-set-apart). Only pitch, voice size and the doubling delay vary.
+ */
+export const VARIANTS = {
+  a: { pitch: 1 },
+  b: { formant: -0.7, doubleMs: 6 },
+  c: { formant: 0.7, doubleMs: -6 },
+  d: { doubleMs: 12 },
+} as const satisfies Record<string, Partial<Record<ParamKey, number>>>;
+
+export type VariantName = keyof typeof VARIANTS;
+export const VARIANT_NAMES = Object.keys(VARIANTS) as VariantName[];
+
+/** `base` shifted by the named variant; an unknown name leaves it unchanged. */
+export function applyVariant(base: Settings, name: string | undefined): Settings {
+  const offsets = name && Object.prototype.hasOwnProperty.call(VARIANTS, name) ? (VARIANTS as Record<string, Partial<Record<ParamKey, number>>>)[name] : undefined;
+  if (!offsets) return { ...base };
+  const out = { ...base };
+  for (const [key, delta] of Object.entries(offsets)) {
+    const k = key as ParamKey;
+    out[k] = clampParam(k, base[k] + (delta as number));
+  }
+  return out;
+}

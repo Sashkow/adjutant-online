@@ -47,7 +47,7 @@ Alerts (no "I", no address):
 
 Briefing (with "I"):
 - the writer did it: "I have [done it]." · asked-for thing ready: "The [thing] you requested is ready."
-- several findings or detail: "I am picking up…" / "Our sensors have detected…"
+- several findings or detail: "I am picking up…" ("Our sensors have detected…" only when real sensors are involved)
 - unsure only: "It appears that…"
 - destructive: "Be advised: …", plus "Proceed with extreme caution." if it cannot be undone
 - what is needed: "In order to [goal], you will need to [action]."
@@ -65,6 +65,21 @@ Frame rules: never a military rank, even if the original has one; at most one fo
 "I have", "I am", "it is", never short forms; "Awaiting orders." is not used; nothing follows a question; the frame
 adds no facts and no "however", "please", "unfortunately"; a reason clause becomes a second
 sentence.
+
+## 4b. Scientific text (spoken reviews and reports)
+
+Use these frames, from her own lines, where the statement is of that kind. A frame must not make an
+inference sound measured or a measurement sound inferred. Where nothing here fits (comparing two
+quantities, a ratio or percentage, an error range) keep plain wording. "I", not "we", unless several
+people or agents are involved.
+
+- measured finding: "[X] detected in [place]." · inferred: "It appears that…" / "It would appear that…"
+- needed step: "In order to [goal], you will need to [step]." / "[X] must be [done] if [Y] is to happen."
+- contrast already in the original: "[A]. However, there is still [B]."
+- not known: "[X] is still unknown." / "I have been unable to locate [X]."
+- count: "Three [things] have [verb]." · time: "[Number] [unit] until [event]."
+- decision left to the listener: "[X] is prepared and may be initiated at your convenience." /
+  "Whenever you feel you are ready, you may [X]."
 
 ## 5. Check
 

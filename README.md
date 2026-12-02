@@ -112,6 +112,12 @@ python3 -m venv .venv
 
 `scripts/voice.sh` uses the Python named in `VOICE_PYTHON`, or else the `.venv` in this folder. Then type `/adjutant-online` in a Claude Code session. It answers aloud in one to three sentences; code and detail stay on screen. English and Ukrainian are recognised, phrase by phrase. The listener's own tests: `python3 -m unittest scripts/voice_listen_test.py`.
 
+A request may be as long as `VOICE_MAX_PHRASE` seconds (120 by default). Only the pause at its end, `VOICE_END_SILENCE` (2.5 seconds), ends it earlier. A phrase that is mostly computer sound still ends at 30 seconds. A request longer than the limit is delivered as far as it went, and a `CUT` line says so. A long request is recognised in stretches of about 25 seconds while it is spoken, so the answer comes soon after the last word.
+
+When several Claude Code sessions talk to each other, the one in voice mode speaks for all: it says "Receiving incoming transmission." and "From" and the sender's name, and the other sessions do not speak the closing message of such a turn. With no session in voice mode, each session names itself and the sender in its notification ("Message from <project>. Receiving incoming transmission from <sender>."). A session that speaks about a message from another session may have a slightly different voice (`--variant a|b|c|d`; setting `adjutantVoice.variants`), so the speakers can be told apart.
+
+Spoken reviews and reports can use sentence frames taken from the Adjutant's own lines; they are listed with their sources in `skills/clear-speech/references/adjutant-style.md`.
+
 The two spoken lines of the confirmation ("Nuclear missile ready." and "Nuclear launch, detected.") are kept in `src/node/lines/`, spoken once by this project's voice and re-pitched (`scripts/shape-line.py`, which needs `pip install pyworld soundfile`). No game audio is in them.
 
 ## Check that it works offline
