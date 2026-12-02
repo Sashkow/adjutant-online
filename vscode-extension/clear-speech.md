@@ -72,6 +72,18 @@ Treat other abbreviations the same way: say the full, ordinary words. The word l
 
 **C. Number or time.** Put a label with it: "nine" as a time becomes "nine o'clock", "gate nine" becomes "gate number nine", "code 9" becomes "code number nine".
 
+Then write every number as the words she would say, with no digits left. She reads by context (her lines are in `references/adjutant-style.md`):
+
+- A count or a short label (up to three digits) is an ordinary number: "sixteen stations", "exit code number one hundred twenty-eight". No "and": "one thousand two hundred thirty-four".
+- A long ID (four digits or more after a label such as experiment, port, issue or a name) is said one digit at a time: "experiment two two seven three", "port eight zero eight zero".
+- A year after "in", "since", "by", "from" or "until" is said as a year: "twenty twenty-six", "two thousand nine".
+- A letter code is said in pairs: "T-280" is "T two eighty". Letters glued to digits are spelled: "MP3" is "M P three", "B05" is "B zero five".
+- A decimal says "point" and then the digits one at a time: "three point five". A version says "version one point two point ten". Percent, units and money are written out: "eighty-seven percent", "two hundred fifty milliseconds", "five dollars". A ratio is "three of five passed"; a fraction is "one half".
+- Zero is always "zero", never "oh" ("oh" belongs to clock times only): "zero point two five", "B zero five".
+- A commit hash is left out when the sentence already says what the commit is; otherwise say its first four characters, spelled: "two F zero two".
+
+"Deleted 1,234 files." becomes "I have deleted one thousand two hundred thirty-four files." and "Port 8080 is open." becomes "Port eight zero eight zero is open."
+
 **D. Short word.** Add one label word that says what kind of thing it is, and that is true of every such thing: "pan" becomes "cooking pan", "backup" becomes "backup copy", "feed" becomes "data feed". Or swap it for a longer word that is just as common: "left" becomes "departed", "gone" becomes "removed".
 
 **E. Path.** A file path is never read out as written: slashes, dots and extensions come out as noise. Say it as a short location phrase in her manner: the kind of file first, with no article, then the name in plain words, then the place.

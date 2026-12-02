@@ -13,7 +13,7 @@ import { RENDER_SAMPLE_RATE, loopCompensation } from '../effect/graph';
 import { renderOffline } from '../effect/render';
 import { decodeWav, encodeWav } from '../audio/wav';
 import { decodeState } from '../page/hash';
-import { joinWithGaps, normalisePeak, projectName, sentenceBounds, speakPaths, splitParagraphs, tightenPauses, trimSilence, type PathContext } from '../tts/text';
+import { joinWithGaps, normalisePeak, projectName, prepareSpeech, sentenceBounds, splitParagraphs, tightenPauses, trimSilence, type PathContext } from '../tts/text';
 import { ensureWordList } from '../tts/wordlist';
 import { createPiper, type PiperDeps } from '../tts/engines/piper';
 import { createBilingual } from '../tts/engines/ukrainian';
@@ -95,7 +95,7 @@ export async function renderToFile(text: string, settings: Settings, onProgress:
     const bytes = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'tts', 'data', 'words.txt.gz'));
     return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
   });
-  text = speakPaths(text, pathContext(position));
+  text = prepareSpeech(text, pathContext(position));
   if (lead !== 'intro') settings = { ...settings, introLevel: 0 };
   mkdirSync(SPOKEN_DIR, { recursive: true });
   const key = createHash('sha1').update(JSON.stringify([VOICE_VERSION, text, preparedStamp(text), settings, ...(lead === 'intro' ? [] : [lead === 'double-beep' ? 'double-beep-3' : lead])])).digest('hex');

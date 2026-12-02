@@ -30,6 +30,22 @@ Read this when revising step 4 of SKILL.md. It is not needed for rewording a sen
 
 She does link sentences in long briefings ("However, there is still…", "But shortly before…"). The skill still forbids adding such words, because there they would be additions to someone else's sentence.
 
+## How she says numbers
+
+All 93 campaign lines (`*tad*.wav` under `sc1-sounds/SD/campaign`) were transcribed on 2026-12-01 with faster-whisper `medium.en`, digit tokens suppressed so the words come out:
+
+| Line | Written | She says | Class |
+|---|---|---|---|
+| t3b02 | 16 stations | "Sixteen outland stations" | count |
+| t3m00, t4m50 | 10 minutes / seconds | "Ten minutes until…", "Ten seconds to detonation" | count with unit |
+| t7m65 | Sector 4 | "located in sector four" | short label |
+| b1m21 | Test subject 23 | "Test subject twenty-three" | short label |
+| b1m71 | Experiment 2273 | "Experiment two two seven three" | long ID, one digit at a time |
+| t0m00 | T-280 | "The T two eighty" (probably) | letter code, pairs |
+| t2b02, t3b05 | 0658, 1220 | "oh six fifty-eight", "twelve twenty" | clock time |
+
+"Zero" for 0 outside clock times is Claude's choice, not hers: "oh" was heard as a cry or swallowed by the echo ("Oh three tests failed", "one oh nine" heard as "one nine").
+
 ## Fit with clear speech
 
 Her formal vocabulary is the kind this voice carries best, and her stock frames ("… complete.", "Awaiting orders.") are predictable, so they cost the listener little once heard a few times. Her contractions are short words the effect may blur, so the skill uses the full forms, which she also uses.
