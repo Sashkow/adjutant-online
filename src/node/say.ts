@@ -9,13 +9,15 @@ import { CACHE_DIR, marksOf, playFile, readingInProgress, renderToFile, settings
 /**
  * Speak text in the voice from the command line:
  *   node dist-cli/say.js [--link <page address with settings>] [--out file.wav] [--no-play] [--blip | --double-beep]
- *                        [--priority] [--alert] [--topic <subject>] [--variant a|b|c|d] <text...>
+ *                        [--priority] [--alert] [--topic <subject>] [--variant a|b|c|d] [--position <folder>] <text...>
  * --blip opens with the short between-paragraphs blip in place of the intro tone, for a piece that
  * continues an earlier one. --double-beep opens with a two-tone "com-link" beep, for the start of a reading.
  * --priority (a notification) takes the speaker from a reading in progress; the reading comes back afterwards.
  * --alert, with --priority, opens with "Priority alert!" ("Увага!" for Ukrainian) if a reading was interrupted.
  * --variant shifts the voice by a named offset (pitch, voice size, doubling), to tell sessions apart.
  * --topic names what the text is about, for the words that lead back into it after an interruption.
+ * --position is the working folder of the session the text comes from (default: this folder); relative file
+ * paths in the text are said relative to it ("at this location", "directly below our position").
  */
 const args = process.argv.slice(2);
 const take = (flag: string): string | undefined => {
@@ -26,6 +28,7 @@ const link = take('--link');
 const out = take('--out');
 const topic = take('--topic');
 const variant = take('--variant');
+const position = take('--position') ?? process.cwd();
 const FLAGS = ['--no-play', '--blip', '--double-beep', '--priority', '--alert'];
 const noPlay = args.includes('--no-play');
 const priority = args.includes('--priority');
@@ -65,7 +68,7 @@ try {
   const file = await renderToFile(text, settings, (loaded, total) => {
     const pct = Math.floor((100 * loaded) / total / 10) * 10;
     if (pct !== shown) process.stderr.write(`Downloading the voice model… ${shown = pct}%\n`);
-  }, lead);
+  }, lead, position);
   if (out) copyFileSync(file, out);
   if (priority && !noPlay) keepNotification(file, text);
   if (!noPlay) {
@@ -78,7 +81,7 @@ try {
       if (plan.kind === 'restart') { note('starting the paragraph again'); return { from: 0 }; }
       const words = returnPhrase(plan.kind, topic, isUkrainian(splitSentences(text)[0] ?? text), nextTurn());
       note(`"${words}" then from ${plan.from.toFixed(1)} s`);
-      return { from: plan.from, phrase: await renderToFile(words, settings, () => {}, 'blip') };
+      return { from: plan.from, phrase: await renderToFile(words, settings, () => {}, 'blip', position) };
     };
     await playFile(file, { priority, onInterrupt });
   }

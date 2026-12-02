@@ -1,5 +1,7 @@
-import { describe, expect, it } from 'vitest';
-import { BLIP_AFTER_SECONDS, MAX_CHARS, checkText, joinWithGaps, normalisePeak, splitParagraphs, splitSentences, tightenPauses, trimSilence } from './text';
+import { readFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { BLIP_AFTER_SECONDS, MAX_CHARS, checkText, hasPath, joinWithGaps, normalisePeak, setWordList, speakPaths, splitName, splitParagraphs, splitSentences, tightenPauses, trimSilence, type PathContext } from './text';
 
 describe('checkText', () => {
   it('rejects empty and whitespace-only text', () => {
@@ -162,5 +164,124 @@ describe('respell', () => {
     const { respell } = await import('./text');
     expect(respell('Upgrade complete. The upgrades are ready.')).toBe('Ubgrade complete. The ubgrades are ready.');
     expect(respell('Update complete.')).toBe('Update complete.');
+  });
+  it('gives the voice model "slaash" for "slash", which came out as a breathy "ph" when doubled', async () => {
+    const { respell } = await import('./text');
+    expect(respell('Slash slash. He slashed it.')).toBe('Slaash slaash. He slaashed it.');
+    expect(respell('slaying')).toBe('slaying');
+    expect(respell('slash\u200b slash')).toBe('slash\u200b slaash');
+  });
+});
+
+beforeAll(() => {
+  setWordList(gunzipSync(readFileSync(new URL('./data/words.txt.gz', import.meta.url))).toString().split('\n').filter(Boolean));
+});
+
+describe('splitName', () => {
+  it('splits camel case and a glued word', () => {
+    expect(splitName('MirrorbyUdayNakade')).toBe('Mirror by Uday Nakade');
+  });
+  it('splits at separators', () => {
+    expect(splitName('voice_listen_test')).toBe('voice listen test');
+    expect(splitName('adjutant-online')).toBe('adjutant online');
+  });
+  it('splits digits and glued words', () => {
+    expect(splitName('img2threejs')).toBe('img 2 three js');
+  });
+  it('spaces acronyms as letters', () => {
+    expect(splitName('HTTPServer')).toBe('H T T P Server');
+  });
+  it('keeps names that are not made of listed words', () => {
+    expect(splitName('Nakade')).toBe('Nakade');
+    expect(splitName('xq7zt')).toBe('xq 7 zt');
+    expect(splitName('Kubernetes')).toBe('Kubernetes');
+  });
+});
+
+describe('speakPaths', () => {
+  const project = { root: '/home/shivers/thoughtbubble/adjutant-online', name: 'Adjutant Online' };
+  const home = '/home/shivers';
+  const here: PathContext = { home, position: project.root, projects: [project] };
+
+  it('says a folder path where a place is expected', () => {
+    expect(speakPaths('The lake photo is at /usr/share/backgrounds/')).toBe('The lake photo is at Backgrounds folder, located in the system shared files');
+  });
+  it('says the file that started this change', () => {
+    expect(speakPaths('See /usr/share/backgrounds/MirrorbyUdayNakade.jpg.'))
+      .toBe('See Picture file Mirror by Uday Nakade, located in the backgrounds folder of the system shared files.');
+  });
+  it('keeps punctuation after a path and drops line numbers', () => {
+    expect(speakPaths('See (/etc/hosts.txt), then stop.')).toBe('See (Text file hosts, located in the system settings), then stop.');
+    expect(speakPaths('Broken at /home/shivers/thoughtbubble/adjutant-online/src/tts/text.ts:52:7, sorry.', { home, projects: [project] }))
+      .toBe('Broken at TypeScript file text, located in the tts folder of the Adjutant Online project, sorry.');
+  });
+  it('uses the root form', () => {
+    expect(speakPaths('/home/shivers/thoughtbubble/adjutant-online/package.json', { projects: [project] }))
+      .toBe('Package settings file, located in Adjutant Online root');
+  });
+  describe('relative to our position', () => {
+    it('in the working folder', () => {
+      expect(speakPaths('README.md', here)).toBe('Read-me file, located at this location');
+      expect(speakPaths('./README.md', here)).toBe('Read-me file, located at this location');
+    });
+    it('one and two levels down', () => {
+      expect(speakPaths('scripts/voice.sh', here)).toBe('Shell script voice, located in the scripts folder, directly below our position');
+      expect(speakPaths('src/tts/text.ts', here)).toBe('TypeScript file text, located in the tts folder, beneath this area');
+    });
+    it('a sibling folder and the parent', () => {
+      const src = { ...here, position: `${project.root}/src` };
+      expect(speakPaths('../docs/notes.md', src)).toBe('Markdown document notes, located in the adjacent docs folder');
+      expect(speakPaths('../notes.md', src)).toBe('Markdown document notes, located just outside our position');
+    });
+    it('elsewhere in the same project', () => {
+      const src = { ...here, position: `${project.root}/src` };
+      expect(speakPaths(`${project.root}/vscode-extension/rephrase.js`, src))
+        .toBe('JavaScript file rephrase, located in the vscode extension folder, within our defensive perimeter');
+    });
+    it('no working folder: the folder alone', () => {
+      expect(speakPaths('src/tts/text.ts')).toBe('TypeScript file text, located in the tts folder');
+    });
+  });
+  describe('the larger place', () => {
+    it('a system folder', () => {
+      expect(speakPaths('/etc/ssh/sshd_config.txt')).toBe('Text file sshd config, located in the ssh folder of the system settings');
+    });
+    it('the home folder', () => {
+      expect(speakPaths('~/.cache/adjutant-voice/last-reading.txt', { home }))
+        .toBe('Text file last reading, located in the adjutant voice folder of your cache folder');
+      expect(speakPaths('~/notes.md', { home })).toBe('Markdown document notes, located in your home folder');
+    });
+    it('no context at all', () => {
+      expect(speakPaths('/srv/data/photos/beach.png')).toBe('Picture file beach, located in the photos folder of the data folder');
+    });
+    it('a folder path', () => {
+      expect(speakPaths('/usr/share/backgrounds/')).toBe('Backgrounds folder, located in the system shared files');
+    });
+    it('trims the larger place when asked', () => {
+      expect(speakPaths('/srv/data/photos/beach.png', { short: true })).toBe('Picture file beach, located in the photos folder');
+    });
+  });
+  describe('kinds', () => {
+    it('known and unknown extensions', () => {
+      expect(speakPaths('/tmp/alert.wav')).toBe('Sound recording alert, located in the temporary files');
+      expect(speakPaths('/srv/deploy.tf')).toBe('T F file deploy, located in the srv folder');
+    });
+    it('well-known names by role', () => {
+      expect(speakPaths('/srv/app/SKILL.md')).toBe('Skill file, located in the app folder of the srv folder');
+    });
+  });
+  describe('left alone', () => {
+    it.each(['1/2', 'read/write', 'on 11/29 at noon', 'and/or', 'Use /clear now', 'Node.js is fine', 'see https://example.com/a/b.html', 'e.g. this'])('%s', (text) => {
+      expect(speakPaths(text)).toBe(text);
+    });
+    it('Ukrainian lines', () => {
+      const text = 'Файл у /usr/share/backgrounds/a.jpg готовий.';
+      expect(speakPaths(text)).toBe(text);
+      expect(speakPaths(`${text}\nSee /etc/hosts.txt`)).toBe(`${text}\nSee Text file hosts, located in the system settings`);
+    });
+  });
+  it('hasPath', () => {
+    expect(hasPath('open src/tts/text.ts now')).toBe(true);
+    expect(hasPath('1/2 and read/write')).toBe(false);
   });
 });

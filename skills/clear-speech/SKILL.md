@@ -42,7 +42,7 @@ If there are no risky words, skip step 2.
 
 ### Step 2. Repair each risky word
 
-Use the first repair that fits. Make one repair per risky word, and repair at most three words; pick the ones that carry the most meaning.
+Use the first repair that fits. Make one repair per risky word, and repair at most three words; pick the ones that carry the most meaning. A file path (repair E) is the exception: it is never left alone, and it does not count towards the three.
 
 **A. Word list.** If the word is in this list, replace it:
 
@@ -74,6 +74,16 @@ Treat other abbreviations the same way: say the full, ordinary words. The word l
 
 **D. Short word.** Add one label word that says what kind of thing it is, and that is true of every such thing: "pan" becomes "cooking pan", "backup" becomes "backup copy", "feed" becomes "data feed". Or swap it for a longer word that is just as common: "left" becomes "departed", "gone" becomes "removed".
 
+**E. Path.** A file path is never read out as written: slashes, dots and extensions come out as noise. Say it as a short location phrase in her manner: the kind of file first, with no article, then the name in plain words, then the place.
+
+- **Kind.** Put the kind before the name: "Picture file", "Sound recording", "Markdown document", "TypeScript file", "JavaScript file", "Shell script", "Settings file", "Text file". Well-known names are said by their role alone: `package.json` is "Package settings file", `README.md` is "Read-me file", `LICENSE` is "Licence file", `.gitignore` is "Git ignore list". An extension you cannot name becomes its letters and "file": `deploy.tf` is "T F file deploy".
+- **Name.** Split it into words at capitals, digits, `-`, `_` and `.`, and split glued lower-case words: `MirrorbyUdayNakade` is "Mirror by Uday Nakade", `voice_listen_test` is "voice listen test". Spell short capital acronyms as letters: "A P I".
+- **Place.** Say the file's own folder and one larger place, and drop the folders in between: "located in the backgrounds folder of the system shared files". Name the larger place from what the message is about: "the system settings" for `/etc`, "your home folder" for the home folder, "the [name] project" for a project. When the message already makes the larger place obvious, leave it out. A file directly in a project's top folder is "located in [Project] root".
+- **Relative path.** Say it from "our position", the folder the session works in: a file there is "located at this location"; one folder down "located in the scripts folder, directly below our position"; two or more down "located in the tts folder, beneath this area"; in a neighbouring folder "located in the adjacent docs folder"; in the folder above "located just outside our position"; elsewhere in the same project "located in the extension folder, within our defensive perimeter". These are the only places you may add to the sentence beyond the frame.
+- **Detected.** If the sentence reports something found in the file, say "detected" in place of "located": "Merge conflict detected in TypeScript file text, beneath this area."
+- **Fit the sentence.** The shapes above are a starting point, not a template. Read the sentence first: if the sentence already names the folder or the place, do not say it twice; if the path is the subject, the "located" frame suits. Rewrite the clause around the path when that is the only way it makes sense.
+- Drop line numbers (`:52`). Keep the punctuation after the path.
+
 If no repair fits, leave the word as it is.
 
 ### Step 3. Leave the rest alone
@@ -94,7 +104,7 @@ Pick the ONE row that fits what the sentence reports, and give the sentence that
 | A task, command or job failed (the sentence says "failed" about it) | "Priority alert! [Thing] failed." then the detail | "Priority alert! Build task failed. Exit code number two." |
 | One thing was found, noticed or caught (an error, a change, a conflict, an intruder) | "[Thing] detected." This is her favourite; prefer it when it fits. | "Merge conflict detected." "Unauthorized entry detected." |
 | Something was switched on or started | "[Thing] activated." or "[Thing] initiated." | "Debug logging activated." "Deploy sequence initiated." |
-| Where something is (a file, a setting, an error at a place) | "[Thing] located in [place]." | "Configuration file located in the home directory." |
+| Where something is (a file, a setting, an error at a place) | "[Thing] located in [place]." Add no place of your own, except the relative places of repair E for a relative path: "at this location", "directly below our position", "beneath this area". | "Configuration file located in the home directory." |
 | A permission, login or check was refused or passed | "[Thing] denied." or "[Thing] accepted." | "Push access denied." |
 | There is too little of something, or more is needed | "Not enough [thing]." or "Insufficient [thing]." or "Additional [thing] required." | "Not enough disk space." "Additional permissions required." |
 | How long until something happens | "[Time] until [event]." | "Ten minutes until the backup finishes." |
@@ -187,6 +197,21 @@ Output: There are two possible designs. You need to choose one.
 
 Input: The server rejected my login.
 Output: Login denied by the server.
+
+Input: The lake photo is at /usr/share/backgrounds/
+Output: The lake photo is at Backgrounds folder, located in the system shared files.
+
+Input: See /usr/share/backgrounds/MirrorbyUdayNakade.jpg.
+Output: Picture file Mirror by Uday Nakade, located in the backgrounds folder of the system shared files.
+
+Input: I changed package.json in the project root.
+Output: I changed Package settings file, located in Adjutant Online root.
+
+Input: The wrapper lives in scripts/voice.sh.
+Output: The wrapper lives in Shell script voice, located in the scripts folder, directly below our position.
+
+Input: Merge conflict in src/tts/text.ts.
+Output: Merge conflict detected in TypeScript file text, beneath this area.
 
 Input: The error is in line 40 of the worker file.
 Output: Error located in line number 40 of the worker file.

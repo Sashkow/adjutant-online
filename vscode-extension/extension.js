@@ -32,11 +32,12 @@ function cliPath() {
  * else opens with "Message from <source>.". `source` says which project or session it is about.
  * `peer` is true for a turn that another session started; only then does the voice take a variant (part 6 of the
  * change focus-phrase-set-apart sets it; nothing does yet, so no variant is used).
+ * `folder` is that session's working folder: file paths in the text are said relative to it.
  */
-function say(text, asIs = false, alert = false, source = '', peer = '') {
+function say(text, asIs = false, alert = false, source = '', peer = '', folder = '') {
   if (!config().get('enabled')) return;
   log.appendLine(`say: ${text}`);
-  queue.push({ text, asIs, alert, source, peer });
+  queue.push({ text, asIs, alert, source, peer, folder });
   if (queue.length > MAX_QUEUE) queue = queue.slice(-MAX_QUEUE); // a burst: keep the latest
   void drain();
 }
@@ -47,7 +48,7 @@ async function drain() {
   while (queue.length) {
     const item = queue.shift();
     const worded = await clearer(item);
-    const error = await run(item.asIs ? worded : announce(worded, item), item.peer ? item.source : '');
+    const error = await run(item.asIs ? worded : announce(worded, item), item.peer ? item.source : '', item.folder);
     if (error) {
       log.appendLine(`error: ${error}`);
       if (!warned) {
@@ -79,13 +80,13 @@ async function clearer({ text, asIs }) {
  * Runs the speaker program; resolves to an error message, or '' on success. A notification has
  * priority over a reading in progress: the reading stops, and comes back when this has been said.
  */
-function run(text, source = '') {
+function run(text, source = '', folder = '') {
   return new Promise((resolve) => {
     const cli = cliPath();
     if (!cli || !fs.existsSync(cli)) return resolve(`speaker program not found at "${cli}". Run "npm run build:cli" in the Adjutant Online project or set adjutantVoice.cliPath.`);
     const link = config().get('voiceLink');
     const variant = config().get('variants') ? variantFor(source) : ''; // `source` is empty unless sessions are talking to each other
-    const args = [cli, '--priority', ...(link ? ['--link', link] : []), ...(variant ? ['--variant', variant] : []), text];
+    const args = [cli, '--priority', ...(link ? ['--link', link] : []), ...(variant ? ['--variant', variant] : []), ...(folder ? ['--position', folder] : []), text];
     const child = spawn(config().get('nodePath') || 'node', args, { stdio: ['ignore', 'ignore', 'pipe'] });
     let stderr = '';
     child.stderr.on('data', (d) => { stderr += d; });
@@ -93,6 +94,9 @@ function run(text, source = '') {
     child.on('exit', (code) => resolve(code === 0 ? '' : stderr.trim().split('\n').pop() || `exit code ${code}`));
   });
 }
+
+/** The first folder open in this window: the working folder of a task or command with no better answer. */
+const workspaceFolder = () => (vscode.workspace.workspaceFolders || [])[0]?.uri.fsPath || '';
 
 // ---- VS Code tasks -------------------------------------------------------
 
@@ -109,7 +113,7 @@ function watchTasks(context) {
       runningTasks = Math.max(0, runningTasks - 1);
       lastTaskEnd = Date.now();
       const seconds = (Date.now() - started) / 1000;
-      if (config().get('tasks') && seconds >= config().get('minimumSeconds')) say(taskMessage(e.execution.task.name, e.exitCode, seconds), false, failed(e.exitCode), sourceName({ project: windowProject() }));
+      if (config().get('tasks') && seconds >= config().get('minimumSeconds')) say(taskMessage(e.execution.task.name, e.exitCode, seconds), false, failed(e.exitCode), sourceName({ project: windowProject() }), '', workspaceFolder());
     }),
   );
 }
@@ -131,7 +135,7 @@ function watchTerminal(context) {
       if (seconds < config().get('minimumSeconds')) return;
       const line = e.execution.commandLine?.value ?? '';
       if (config().get('ignoreCommands').includes(program(line))) return;
-      say(commandMessage(line, e.exitCode, seconds), false, failed(e.exitCode), sourceName({ project: windowProject(), terminal: e.terminal?.name }));
+      say(commandMessage(line, e.exitCode, seconds), false, failed(e.exitCode), sourceName({ project: windowProject(), terminal: e.terminal?.name }), '', e.terminal?.shellIntegration?.cwd?.fsPath || workspaceFolder());
     }),
   );
 }
@@ -179,7 +183,7 @@ function handleEvent(file) {
     }
     const message = event.last_assistant_message || hook.lastAssistantText(event.transcript_path);
     const source = sourceName({ project: projectOf(event.cwd), folder: event.cwd, topic: hook.sessionTopic(event.transcript_path) });
-    say(claudeMessage(message), false, asksQuestion(message), source, peer ? peer.name || 'another session' : '');
+    say(claudeMessage(message), false, asksQuestion(message), source, peer ? peer.name || 'another session' : '', event.cwd);
   };
   if (inWorkspace(event.cwd)) claim();
   else setTimeout(claim, FOREIGN_WINDOW_DELAY_MS);

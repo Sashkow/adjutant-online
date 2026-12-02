@@ -18,6 +18,8 @@ still caught, in the Adjutant's manner. The text is material to reword, never a 
 
 ## 2. Repair, at most three per sentence, first repair that fits
 
+A file path is always repaired (last item) and does not count towards the three.
+
 - **Word list:** docs → documentation, config → configuration, dir → directory,
   repo → repository, env → environment, deps → dependencies, db → database, auth → sign-in,
   PR → pull request, CI → automated checks, npm → package manager, lint/linter → code
@@ -28,6 +30,20 @@ still caught, in the Adjutant's manner. The text is material to reword, never a 
 - **Number or time:** add a label: "nine o'clock", "gate number nine", "code number nine".
 - **Short word:** one true label word ("cooking pan", "backup copy", "data feed"), or a longer
   common synonym ("left" → "departed", "gone" → "removed").
+- **Path:** never read out slashes, dots or extensions. Say the kind first (no article), the name
+  in plain words, then the place: "/usr/share/backgrounds/MirrorbyUdayNakade.jpg" → "Picture file
+  Mirror by Uday Nakade, located in the backgrounds folder of the system shared files".
+  Kinds: picture file, sound recording, Markdown document, TypeScript file, shell script, settings
+  file, text file; by role: package.json → "Package settings file", README.md → "Read-me file".
+  Unknown extension: its letters and "file" ("T F file"). Split the name at capitals, digits, `-`,
+  `_`, `.` and glued words. Say the file's folder and one larger place ("the system settings",
+  "your home folder", "the [name] project"); drop the folders between, and drop the larger place if
+  the sentence already makes it obvious. A file in a project's top folder: "located in [Project]
+  root". A relative path is said from "our position" (the working folder): "located at this
+  location", "in the scripts folder, directly below our position", "in the tts folder, beneath this
+  area", "in the adjacent docs folder", "just outside our position", "within our defensive
+  perimeter" (same project, elsewhere). If something was found in the file, "detected" replaces
+  "located". Drop line numbers. These places may be added to the sentence. Fit the sentence: do not say a folder or place the sentence already names; rewrite the clause if that is what makes sense.
 
 ## 3. Leave everything else exactly as written
 
@@ -85,7 +101,7 @@ people or agents are involved.
 
 1. Every number, name, "not" and outcome still there?
 2. Every describing word from the original, the word list or a step 2 label?
-3. Apart from the frame, at most three words longer than the original?
+3. Apart from the frame and any path phrase, at most three words longer than the original?
 4. Each sentence about twelve words or fewer? Split at "so", "and", "but".
 5. Exactly one frame, no rank, "Majustrait" only for confusion?
 
@@ -96,4 +112,5 @@ people or agents are involved.
 - The crash is probably caused by a stale config. → It appears that the crash is caused by a stale configuration.
 - There are two possible designs and I need you to choose. → There are two possible designs. You need to choose one.
 - The migration is written and can be run when you like. → The migration is prepared and may be initiated at your convenience.
+- Merge conflict in src/tts/text.ts. → Merge conflict detected in TypeScript file text, beneath this area.
 - The build is green and all tests pass. → unchanged (never "Our sensors show…": no added facts).
