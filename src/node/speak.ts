@@ -16,6 +16,7 @@ import { decodeState } from '../effect/link';
 import { joinWithGaps, normalisePeak, projectName, prepareSpeech, sentenceBounds, splitParagraphs, tightenPauses, trimSilence, type PathContext } from '../tts/text';
 import { ensureWordList } from '../tts/wordlist';
 import { createPiper, type PiperDeps } from '../tts/engines/piper';
+import { checkSha256, expectedSha256, modelFileName } from '../tts/engines/checksums';
 import { createBilingual } from '../tts/engines/ukrainian';
 import { WHERE_WAS_I } from './interrupt';
 import { Turn } from './turn';
@@ -35,12 +36,28 @@ const SPOKEN_KEEP = 200;
 /** Bump when the voice code changes in a way that should invalidate kept phrases. */
 const VOICE_VERSION = 24;  // 24: "slash" is respelled "slaash"; 23: the two nuclear lines are prepared with the game's melody
 
+const sha256 = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
+
+/**
+ * A voice file from the cache, downloaded first if it is missing. Every download is checked against its
+ * SHA-256 (checksums.ts) before it is saved. A cached file is checked again only when it may have changed:
+ * the hash it passed with, its size and its modification time are kept beside it (`<file>.sha256`), so
+ * ordinary runs do not read 78 MB through the hash. A cached file that fails the check is removed and
+ * downloaded again.
+ */
 async function fetchToDisk(url: string, expectedBytes: number, onProgress: (loaded: number, total: number) => void): Promise<ArrayBuffer> {
   mkdirSync(MODEL_DIR, { recursive: true });
-  const file = join(MODEL_DIR, url.split('/').pop()!);
+  const expected = expectedSha256(url);
+  const file = join(MODEL_DIR, modelFileName(url));
+  const stamp = `${file}.sha256`;
+  const stampFor = (): string => { const s = statSync(file); return `${expected} ${s.size} ${s.mtimeMs}`; };
+  if (existsSync(file) && !(existsSync(stamp) && readFileSync(stamp, 'utf8').trim() === stampFor())) {
+    if (sha256(readFileSync(file)) === expected) writeFileSync(stamp, `${stampFor()}\n`);
+    else { unlinkSync(file); if (existsSync(stamp)) unlinkSync(stamp); }
+  }
   if (!existsSync(file) || (expectedBytes > 0 && statSync(file).size !== expectedBytes)) {
     const res = await fetch(url);
-    if (!res.ok || !res.body) throw new Error(`Download failed (${res.status}) for ${url.split('/').pop()}`);
+    if (!res.ok || !res.body) throw new Error(`Download failed (${res.status}) for ${modelFileName(url)}`);
     const total = Number(res.headers.get('content-length')) || expectedBytes;
     const parts: Uint8Array[] = [];
     let loaded = 0;
@@ -49,8 +66,11 @@ async function fetchToDisk(url: string, expectedBytes: number, onProgress: (load
       loaded += part.length;
       if (expectedBytes > 0) onProgress(loaded, Math.max(total, loaded));
     }
-    writeFileSync(`${file}.part`, Buffer.concat(parts));
+    const downloaded = Buffer.concat(parts);
+    checkSha256(url, sha256(downloaded));
+    writeFileSync(`${file}.part`, downloaded);
     renameSync(`${file}.part`, file);
+    writeFileSync(stamp, `${stampFor()}\n`);
   }
   const bytes = readFileSync(file);
   return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
