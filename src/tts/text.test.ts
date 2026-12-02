@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { BLIP_AFTER_SECONDS, MAX_CHARS, checkText, hasPath, joinWithGaps, normalisePeak, setWordList, speakPaths, splitName, splitParagraphs, splitSentences, tightenPauses, trimSilence, type PathContext } from './text';
+import { BLIP_AFTER_SECONDS, MAX_CHARS, checkText, cardinal, digits, hasPath, joinWithGaps, normalisePeak, ordinal, prepareSpeech, speakNumbers, year, setWordList, speakPaths, splitName, splitParagraphs, splitSentences, tightenPauses, trimSilence, type PathContext } from './text';
 
 describe('checkText', () => {
   it('rejects empty and whitespace-only text', () => {
@@ -283,5 +283,74 @@ describe('speakPaths', () => {
   it('hasPath', () => {
     expect(hasPath('open src/tts/text.ts now')).toBe(true);
     expect(hasPath('1/2 and read/write')).toBe(false);
+  });
+});
+
+describe('number words', () => {
+  it.each([[0, 'zero'], [7, 'seven'], [13, 'thirteen'], [20, 'twenty'], [21, 'twenty-one'], [100, 'one hundred'], [128, 'one hundred twenty-eight'], [1000, 'one thousand'], [1234, 'one thousand two hundred thirty-four'], [1000000, 'one million']])('cardinal %i', (n, words) => {
+    expect(cardinal(n)).toBe(words);
+  });
+  it.each([[1, 'first'], [2, 'second'], [3, 'third'], [11, 'eleventh'], [22, 'twenty-second'], [20, 'twentieth'], [100, 'one hundredth']])('ordinal %i', (n, words) => {
+    expect(ordinal(n)).toBe(words);
+  });
+  it.each([[2000, 'two thousand'], [2009, 'two thousand nine'], [2026, 'twenty twenty-six'], [1998, 'nineteen ninety-eight'], [1905, 'nineteen zero five'], [1900, 'nineteen hundred']])('year %i', (n, words) => {
+    expect(year(n)).toBe(words);
+  });
+  it('digits', () => expect(digits('2073')).toBe('two zero seven three'));
+});
+
+describe('speakNumbers', () => {
+  it.each([
+    ['16 stations reported.', 'sixteen stations reported.'],
+    ['Exit code 128.', 'Exit code one hundred twenty-eight.'],
+    ['Experiment 2273 progressing.', 'Experiment two two seven three progressing.'],
+    ['Port 8080 is open.', 'Port eight zero eight zero is open.'],
+    ['Deleted 1,234 files.', 'Deleted one thousand two hundred thirty-four files.'],
+    ['Released in 2026.', 'Released in twenty twenty-six.'],
+    ['Call it T-280 now', 'Call it T two eighty now'],
+    ['Call it T-208 now', 'Call it T two zero eight now'],
+    ['Call it F-1650 now', 'Call it F sixteen fifty now'],
+    ['code B05', 'code B zero five'],
+    ['port 8080', 'port eight zero eight zero'],
+    ['0.25', 'zero point two five'],
+    ['Merged commit 2f02c3b.', 'Merged commit two F zero two.'],
+    ['a MP3 and H264', 'a M P three and H two six four'],
+    ['Build took 3.5s, then 250ms.', 'Build took three point five seconds, then two hundred fifty milliseconds.'],
+    ['Now v1.2.10 and 1.2.10', 'Now version one point two point ten and one point two point ten'],
+    ['87% and $5', 'eighty-seven percent and five dollars'],
+    ['3/5 passed', 'three of five passed'],
+    ['1/2 and 3/4', 'one half and three quarters'],
+    ['3-5 files', 'three to five files'],
+    ['the 22nd', 'the twenty-second'],
+    ['007 is here', 'zero zero seven is here'],
+  ])('%s', (text, spoken) => expect(speakNumbers(text)).toBe(spoken));
+
+  it('risk cases', () => {
+    expect(speakNumbers('Deleted 1234 files')).toBe('Deleted one thousand two hundred thirty-four files');
+    expect(speakNumbers('Deleted 1234 Files.')).toBe('Deleted one thousand two hundred thirty-four Files.');
+    expect(speakNumbers('Then Norad 3000 fell.')).toBe('Then Norad three zero zero zero fell.');
+    expect(speakNumbers('a deadbeef here')).toBe('a deadbeef here');
+    expect(speakNumbers('in 2026 rows')).toBe('in twenty twenty-six rows');
+    expect(speakNumbers('It is -5 now')).toBe('It is minus five now');
+    expect(speakNumbers('wait 1 second')).toBe('wait one second');
+    expect(speakNumbers('wait 1s')).toBe('wait one second');
+  });
+  it('leaves times, dates and Cyrillic alone', () => {
+    for (const text of ['at 14:30 today', 'on 2026-12-01 ok', 'Файл 42 готовий.']) expect(speakNumbers(text)).toBe(text);
+    expect(speakNumbers('Файл 42 готовий.\nPort 80 open')).toBe('Файл 42 готовий.\nPort eighty open');
+  });
+  it('very large numbers are read digit by digit', () => expect(speakNumbers('id 1234567890123')).toBe('id one two three four five six seven eight nine zero one two three'));
+  it('no digit is left in plain English', () => {
+    expect(speakNumbers('Experiment 2273 progressing. Port 8080 is open. Build took 3.5s. Merged commit 2f02c3b. 3/5 passed.')).not.toMatch(/\d/);
+  });
+});
+
+describe('prepareSpeech', () => {
+  it('1/2 and 11/29 pass the path step and are read by the number step', () => {
+    expect(speakPaths('1/2 and 11/29')).toBe('1/2 and 11/29');
+    expect(prepareSpeech('1/2 and 11/29')).toBe('one half and eleven of twenty-nine');
+  });
+  it('paths first, then numbers', () => {
+    expect(prepareSpeech('See /etc/hosts.txt, 3 times.')).toBe('See Text file hosts, located in the system settings, three times.');
   });
 });

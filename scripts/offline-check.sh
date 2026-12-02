@@ -51,6 +51,8 @@ echo "2. Can the speaker make a new sentence with the network cut off?"
 speak English "Offline check at $(date +%H) hours, $(date +%M) minutes and $(date +%S) seconds."
 # A path is turned into a phrase by the speaker's own word list, which must be found on disk too.
 speak "English path" "At $(date +%H):$(date +%M):$(date +%S) the photo was at /usr/share/backgrounds/MirrorbyUdayNakade.jpg and the script at scripts/voice.sh."
+# Numbers are turned into words by the speaker itself; the seconds make the sentence new.
+speak "English numbers" "Experiment 2273 progressing at $(date +%S) percent. Port 8080 is open. Build took 3.5s. Merged commit 2f02c3b. 3/5 passed."
 [ -f "$ukrainian" ] && speak Ukrainian "Перевірка без мережі о $(date +%H) годині, $(date +%M) хвилин і $(date +%S) секунд."
 
 # Voice mode's speech recognition, if it is set up on this machine.

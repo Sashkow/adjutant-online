@@ -28,6 +28,7 @@ A file path is always repaired (last item) and does not count towards the three.
   words. Applies inside command names too.
 - **Place or file:** "the city of Vienna", "the file called settings". Later names of people stay.
 - **Number or time:** add a label: "nine o'clock", "gate number nine", "code number nine".
+  Write every number as words, by context: counts and short labels as ordinary numbers ("sixteen stations", "code number one hundred twenty-eight"); four digits or more after a label one digit at a time ("port eight zero eight zero"); years as years ("twenty twenty-six"); letter codes in pairs ("T two eighty") or spelled ("M P three"); decimals "three point five"; versions "version one point two"; percent, units, money and ratios written out. Zero is always "zero", never "oh". Commit hash: first four characters spelled ("two F zero two"), or left out.
 - **Short word:** one true label word ("cooking pan", "backup copy", "data feed"), or a longer
   common synonym ("left" → "departed", "gone" → "removed").
 - **Path:** never read out slashes, dots or extensions. Say the kind first (no article), the name

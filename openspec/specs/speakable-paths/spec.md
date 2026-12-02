@@ -103,11 +103,11 @@ The system SHALL say a known extension as a kind word from a fixed table placed 
 - **THEN** it is spoken as "T F file deploy"
 
 ### Requirement: Ordinary slashes are left alone
-The system SHALL NOT treat a token as a path unless it starts with `/`, `~/`, `./` or `../`, or contains a `/` and ends in a known extension, or is a bare name with a known extension.
+The system SHALL NOT treat a token as a path unless it starts with `/`, `~/`, `./` or `../`, or contains a `/` and ends in a known extension, or is a bare name with a known extension. Tokens that are not paths SHALL be passed on unchanged by the path step, so that the number and time steps can read them.
 
 #### Scenario: Fractions, dates and word pairs
 - **WHEN** the text contains "1/2", "11/29" or "read/write"
-- **THEN** those tokens are spoken unchanged
+- **THEN** the path step leaves those tokens unchanged, and "read/write" reaches the voice unchanged
 
 ### Requirement: The rewording rules handle paths first
 The clear-speech rules SHALL include a path repair that produces the same shapes and relative place words, fits the phrase to the grammar and meaning of its sentence (the fixed shape is a starting point, not a template: the model drops what the sentence already says and may rewrite the clause around the path), uses the message's context to name the larger place or to drop it when the message already makes it obvious, says "detected" instead of "located" when the sentence reports something found in the file, and is applied to every path regardless of the three-repair limit. A rewording that grew only because of this repair SHALL still be accepted by the notification speaker.

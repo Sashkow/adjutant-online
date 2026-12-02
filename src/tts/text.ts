@@ -509,3 +509,205 @@ export function speakPaths(text: string, context: PathContext = {}): string {
     )
     .join('\n');
 }
+
+// ---------------------------------------------------------------------------
+// Speakable numbers. espeak reads digits one way whatever the context; the Adjutant reads them by
+// context ("Sixteen outland stations", "sector four", "Experiment two two seven three", "T two
+// eighty"). Every number left in English text is turned into words here. Zero is always "zero":
+// "oh" belongs to clock times only.
+// ---------------------------------------------------------------------------
+
+const ONES = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen'];
+const TENS = ['', '', 'twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety'];
+const SCALES: Array<[number, string]> = [[1e9, 'billion'], [1e6, 'million'], [1e3, 'thousand']];
+/** Largest value said as one number; anything longer is read one digit at a time. */
+const MAX_CARDINAL = 999_999_999_999;
+
+/** A whole number in words, American style, with no "and": 128 -> "one hundred twenty-eight". */
+export function cardinal(n: number): string {
+  if (n < 20) return ONES[n];
+  if (n < 100) return TENS[Math.floor(n / 10)] + (n % 10 ? `-${ONES[n % 10]}` : '');
+  if (n < 1000) return `${ONES[Math.floor(n / 100)]} hundred${n % 100 ? ` ${cardinal(n % 100)}` : ''}`;
+  for (const [size, name] of SCALES) {
+    if (n >= size) {
+      const rest = n % size;
+      return `${cardinal(Math.floor(n / size))} ${name}${rest ? ` ${cardinal(rest)}` : ''}`;
+    }
+  }
+  return String(n);
+}
+
+const ORDINAL_END: Record<string, string> = { one: 'first', two: 'second', three: 'third', five: 'fifth', eight: 'eighth', nine: 'ninth', twelve: 'twelfth' };
+
+/** 22 -> "twenty-second". */
+export function ordinal(n: number): string {
+  const words = cardinal(n);
+  const cut = Math.max(words.lastIndexOf(' '), words.lastIndexOf('-')) + 1;
+  const last = words.slice(cut);
+  const said = ORDINAL_END[last] ?? (last.endsWith('y') ? `${last.slice(0, -1)}ieth` : `${last}th`);
+  return words.slice(0, cut) + said;
+}
+
+/** "2273" -> "two two seven three". */
+export function digits(s: string): string {
+  return s.replace(/\D/g, '').split('').map((d) => ONES[Number(d)]).join(' ');
+}
+
+/** 2026 -> "twenty twenty-six", 1998 -> "nineteen ninety-eight", 2009 -> "two thousand nine". */
+export function year(n: number): string {
+  if (n >= 2000 && n <= 2009) return n === 2000 ? 'two thousand' : `two thousand ${ONES[n - 2000]}`;
+  const hi = Math.floor(n / 100);
+  const lo = n % 100;
+  return `${cardinal(hi)} ${lo === 0 ? 'hundred' : lo < 10 ? `zero ${ONES[lo]}` : cardinal(lo)}`;
+}
+
+/** An integer written with digits (commas allowed) as words. */
+function wholeWords(s: string): string {
+  const plain = s.replace(/,/g, '');
+  return plain.length > 12 || Number(plain) > MAX_CARDINAL ? digits(plain) : cardinal(Number(plain));
+}
+
+/** Two digits as a pair: "80" -> "eighty", "08" -> "zero eight". */
+const pairWords = (s: string): string => (s[0] === '0' ? digits(s) : cardinal(Number(s)));
+
+/** Letters said one by one: "mp" -> "M P". */
+const spellLetters = (s: string): string => s.toUpperCase().split('').join(' ');
+
+const LABEL_WORDS = new Set(['experiment', 'issue', 'ticket', 'port', 'pull', 'request', 'pr', 'build', 'run', 'job', 'process', 'pid', 'id', 'number', 'no', 'commit', 'test', 'subject', 'sector', 'gate', 'code', 'version', 'release']);
+const YEAR_WORDS = new Set(['in', 'since', 'by', 'from', 'until', 'before', 'after', 'of']);
+const RATIO_NEXT = new Set(['passed', 'failed', 'done', 'complete', 'completed', 'of']);
+const UNITS: Record<string, [string, string]> = {
+  ms: ['milliseconds', 'millisecond'], s: ['seconds', 'second'], sec: ['seconds', 'second'], min: ['minutes', 'minute'], h: ['hours', 'hour'],
+  kb: ['kilobytes', 'kilobyte'], mb: ['megabytes', 'megabyte'], gb: ['gigabytes', 'gigabyte'], tb: ['terabytes', 'terabyte'], px: ['pixels', 'pixel'],
+};
+const CURRENCY: Record<string, [string, string]> = { $: ['dollars', 'dollar'], '€': ['euros', 'euro'], '£': ['pounds', 'pound'] };
+const FRACTION_DENOMINATORS: Record<number, [string, string]> = { 2: ['half', 'halves'], 3: ['third', 'thirds'], 4: ['quarter', 'quarters'] };
+
+interface NumberContext {
+  /** The word before, without punctuation, as written. */
+  prev?: string;
+  /** True when `prev` is the first word of its sentence. */
+  prevOpens: boolean;
+  /** The word after, lower case, without punctuation. */
+  next?: string;
+}
+
+/** How one word holding digits is said, or null to leave it alone (times, dates, anything with slashes or colons). */
+function readNumberToken(core: string, ctx: NumberContext): string | null {
+  const prev = ctx.prev?.toLowerCase();
+  let m: RegExpMatchArray | null;
+
+  const ratio = core.match(/^(\d+)\/(\d+)$/);
+  if (ratio) {
+    const a = Number(ratio[1]);
+    const b = Number(ratio[2]);
+    if (b > 0 && b <= 4 && b >= 2 && !(ctx.next && RATIO_NEXT.has(ctx.next))) {
+      const [one, many] = FRACTION_DENOMINATORS[b];
+      return `${wholeWords(ratio[1])} ${a === 1 ? one : many}`;
+    }
+    if ((ctx.next && RATIO_NEXT.has(ctx.next)) || b > a) return `${wholeWords(ratio[1])} of ${wholeWords(ratio[2])}`;
+    return `${wholeWords(ratio[1])} over ${wholeWords(ratio[2])}`;
+  }
+  if (/[:/]/.test(core) || /^\d{4}-\d{2}-\d{2}/.test(core)) return null;
+
+  // 1. Commit hash: the first four characters, spelled.
+  if (/^[0-9a-f]{7,40}$/i.test(core) && /\d/.test(core) && /[a-f]/i.test(core)) {
+    return core.slice(0, 4).split('').map((c) => (/\d/.test(c) ? ONES[Number(c)] : c.toUpperCase())).join(' ');
+  }
+  // 4. Versions (checked before glued letters so that "v2" is a version).
+  if ((m = core.match(/^(v?)(\d+(?:\.\d+)*)$/)) && (m[1] === 'v' || (core.match(/\./g)?.length ?? 0) >= 2)) {
+    return (m[1] ? 'version ' : '') + m[2].split('.').map(wholeWords).join(' point ');
+  }
+  // 3. Letter code, dash, 3-4 digits: "T-280" -> "T two eighty".
+  if ((m = core.match(/^([A-Z]{1,3})-(\d{3,4})$/))) {
+    const d = m[2];
+    return `${spellLetters(m[1])} ${d.length === 3 ? `${digits(d[0])} ${pairWords(d.slice(1))}` : `${pairWords(d.slice(0, 2))} ${pairWords(d.slice(2))}`}`;
+  }
+  // 2. Letters glued to digits: "MP3" -> "M P three".
+  if ((m = core.match(/^([A-Za-z]+)(\d+)$/))) {
+    return `${m[1].length <= 3 ? spellLetters(m[1]) : m[1]} ${digits(m[2])}`;
+  }
+  // 5. Leading zero.
+  if (/^0\d+$/.test(core)) return digits(core);
+  // 6. Long ID after a label word or a capitalised name.
+  if (/^\d{4,}$/.test(core) && prev && (LABEL_WORDS.has(prev) || (!ctx.prevOpens && /^\p{Lu}\p{Ll}+$/u.test(ctx.prev ?? '')))) return digits(core);
+  // 7. Year after a preposition.
+  if (/^\d{4}$/.test(core) && prev && YEAR_WORDS.has(prev) && Number(core) >= 1100 && Number(core) <= 2099) return year(Number(core));
+  // 10. Range.
+  if ((m = core.match(/^(\d+)[-–](\d+)$/))) return `${wholeWords(m[1])} to ${wholeWords(m[2])}`;
+
+  // 11-13. Ordinals, decimals, plain numbers, with sign, money and suffix.
+  if ((m = core.match(/^([+\-−]?)([$€£]?)(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?([A-Za-z%]*)$/))) {
+    const [, sign, money, whole, decimal, suffix] = m;
+    const value = Number(whole.replace(/,/g, ''));
+    const exactlyOne = value === 1 && decimal === undefined;
+    const signWord = sign === '+' ? 'plus ' : sign ? 'minus ' : '';
+    const lower = suffix.toLowerCase();
+    if (/^(st|nd|rd|th)$/.test(lower) && !money && decimal === undefined && whole.length <= 12) return signWord + ordinal(value);
+    let said = wholeWords(whole);
+    if (money && decimal?.length === 2) {
+      const cents = Number(decimal);
+      const [many, one] = CURRENCY[money];
+      return `${signWord}${said} ${exactlyOne ? one : many}${cents ? ` ${cardinal(cents)} cents` : ''}${suffix ? ` ${suffix}` : ''}`;
+    }
+    if (decimal !== undefined) said += ` point ${digits(decimal)}`;
+    if (money) said += ` ${CURRENCY[money][exactlyOne ? 1 : 0]}`;
+    if (suffix === '%') said += ' percent';
+    else if (lower === 'k') said += ' thousand';
+    else if (suffix && UNITS[lower]) said += ` ${UNITS[lower][exactlyOne ? 1 : 0]}`;
+    else if (suffix) said += ` ${suffix}`;
+    return signWord + said;
+  }
+
+  // Anything else: every run of digits becomes words, the rest stays as written.
+  return core.replace(/\d+/g, (run) => ` ${wholeWords(run)} `).replace(/\s+/g, ' ').trim();
+}
+
+const LEAD = /^["'`(\[<{]+/;
+const TRAIL = /[.,;:!?)\]}"'`>]+$/;
+const bareWord = (raw: string): string => raw.replace(LEAD, '').replace(TRAIL, '');
+
+function numbersInLine(line: string): string {
+  const parts = line.split(/(\s+)/);
+  const original = [...parts];
+  const at = parts.map((p, i) => (i % 2 === 0 && p !== '' ? i : -1)).filter((i) => i >= 0);
+  at.forEach((pos, k) => {
+    const raw = original[pos];
+    const lead = raw.match(LEAD)?.[0] ?? '';
+    const afterLead = raw.slice(lead.length);
+    const trail = afterLead.match(TRAIL)?.[0] ?? '';
+    const core = afterLead.slice(0, afterLead.length - trail.length);
+    if (!/\d/.test(core)) return;
+    const prevRaw = k > 0 ? original[at[k - 1]] : undefined;
+    const before = k > 1 ? original[at[k - 2]] : undefined;
+    const said = readNumberToken(core, {
+      prev: prevRaw === undefined ? undefined : bareWord(prevRaw),
+      prevOpens: k === 1 || (before !== undefined && /[.!?]["')\]]*$/.test(before)),
+      next: k + 1 < at.length ? bareWord(original[at[k + 1]]).toLowerCase() : undefined,
+    });
+    if (said !== null) parts[pos] = lead + said + trail;
+  });
+  return parts.join('');
+}
+
+/**
+ * Replace every number in `text` with the words the Adjutant would say, chosen by the number's
+ * shape and its neighbours. Times and dates (colons, `2026-12-01`) are left for the times step;
+ * lines with Cyrillic letters are left alone.
+ */
+export function speakNumbers(text: string): string {
+  return text
+    .split('\n')
+    .map((line) => (/[Ѐ-ӿ]/.test(line) || !/\d/.test(line) ? line : numbersInLine(line)))
+    .join('\n');
+}
+
+/**
+ * The text as it is given to the voice: paths become phrases, then numbers become words. The limit
+ * applies to what was typed; when the path phrases alone pass it, the larger place is left out.
+ */
+export function prepareSpeech(text: string, context: PathContext = {}): string {
+  let spoken = speakPaths(text, context);
+  if (spoken.length > MAX_CHARS && !context.short) spoken = speakPaths(text, { ...context, short: true });
+  return speakNumbers(spoken);
+}
