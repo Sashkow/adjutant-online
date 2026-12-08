@@ -54,10 +54,12 @@ case "$1" in
   follow)
     running || { echo "ENDED the listener is not running"; exit 0; }
     pid=$(cat "$pidfile"); from=$(cat "$offset" 2>/dev/null || echo 0); since=$(date +%s)
-    LC_ALL=C tail -c "+$((from + 1))" -f --pid="$pid" "$events" | while IFS= read -r line; do
+    # The offset counts bytes, as `tail -c` does: the loop runs in the C locale too, so ${#line} is the
+    # line's length in bytes, not in letters (a Cyrillic letter is two bytes).
+    LC_ALL=C tail -c "+$((from + 1))" -f --pid="$pid" "$events" | { LC_ALL=C; while IFS= read -r line; do
       from=$((from + ${#line} + 1)); echo "$from" > "$offset"
       printf '%s\n' "$line"
-    done
+    done; }
     if [ -f "$dir/taken-over" ] && [ "$(cat "$dir/taken-over")" -ge "$since" ] 2>/dev/null; then
       echo "HANDED-OVER another session has taken the voice"
     else
