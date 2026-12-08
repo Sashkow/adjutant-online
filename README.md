@@ -4,27 +4,22 @@ A calm, metallic ship's-computer voice for your own machine. It speaks one sente
 
 Unofficial fan tool. Not affiliated with Blizzard Entertainment. No game audio is used or shipped.
 
-## What is on this branch
-
-The branch `main` holds four things and what they need:
+## What is in this repository
 
 - **The speaker**, a command-line program: `node dist-cli/say.js "Task complete."`
 - **VS Code notifications**, an extension that calls the speaker: `vscode-extension/`
 - **Three Claude Code skills that speak**: `skills/spell`, `skills/respell`, `skills/clear-speech`. They turn text into speech and take no sound in.
-- **Voice mode**, the one part that listens: the skills `skills/adjutant-online` and `skills/adjutant-offline`, and the listener `scripts/voice-listen.py` with its helper `scripts/voice.sh`.
+- **Voice mode**, a spoken conversation with a Claude Code session: the skills `skills/adjutant-online`, `skills/adjutant-offline` and `skills/adjutant-teleport`, and the listener `scripts/voice-listen.py` with its helper `scripts/voice.sh`.
+- **The web page**: type text and hear it in the browser, with a tuning page for the effect.
+- **A Firefox extension** that reads the selected text of a web page aloud.
+- **The Claude Desktop effect**, which puts the sound of Claude Desktop's own voice mode through the voice effect. It is a different thing from the voice mode above.
+- **Phone voice**, a small server on the laptop that plays the voice in the Claude phone app, reached from the internet.
 
 **When the microphone is used.** Only while voice mode is on: from the command `/adjutant-online` in a Claude Code session until `/adjutant-offline`, a typed "stop", or the spoken words "Adjutant offline". The speaker, the notifications and the three speaking skills never open the microphone. Voice mode is optional: without `faster-whisper` installed it cannot start, and the rest works the same.
 
-Nothing on `main` accepts connections from the network.
+**What accepts connections from the network.** Only the phone voice server, and only while it runs; nothing else listens on the network.
 
-**Not on this branch.** These parts live on the branch [`full`](../../tree/full) and are not installed from `main`:
-
-| Part | What it is |
-|---|---|
-| Web page | Type text and hear it in the browser. |
-| Firefox extension | Reads the selected text of a web page aloud. |
-| Phone voice | A small server on the laptop that plays the voice in the Claude phone app, reached from the internet. |
-| Claude Desktop effect | Puts the sound of Claude Desktop's own voice mode through the voice effect. It is a different thing from the voice mode above. |
+The sections up to "Ukrainian" are about the speaker, the notifications, the skills and voice mode; the other parts follow after it.
 
 ## What it reads, and where that text goes
 
@@ -147,6 +142,70 @@ Nothing needs to be switched on: a sentence with Cyrillic letters goes to the Uk
 - The model has to be told where the stress falls. `src/tts/uk/uk-stress.bin.gz` holds the stress of 2.8 million word forms, built by `scripts/build-uk-stress.py` from the dictionary of the [ukrainian-word-stress](https://github.com/lang-uk/ukrainian-word-stress) project. A stress mark already in the text ("за́мок") is kept.
 - Numbers are spelled out in Ukrainian (`src/tts/uk/numbers.ts`), in the basic form: "3 помилки" is right, "у 2 файлах" comes out as "у два файлах".
 
+## The web page
+
+```bash
+npm install
+npm run dev       # http://localhost:5173
+npm test          # unit tests
+npm run build     # static site in dist/
+npm run preview   # serve dist/
+```
+
+The page runs the voice in the browser: a stock text-to-speech voice (WASM, in a worker) played through a Web Audio effect chain. GitHub Pages builds it from `main`.
+
+### Tuning the voice
+
+The defaults in `src/effect/params.ts` were fitted to measurements of a reference recording
+(pitch, pitch range, echo delay, spectrum balance, level); see `openspec/.../design.md`, section 12.
+They have not been checked by ear. To tune them:
+
+1. `npm run dev`, then open `/spike.html` (dev server only; it is not part of the build).
+2. Load a speech file, or synthesise a clip with the box on the page, and loop it.
+3. Move sliders; use the bypass boxes and the Dry toggle to compare.
+4. Press **Export parameters** and paste the JSON into `OVERRIDES` in `src/effect/preset.ts`.
+
+Reference recordings used for comparison belong in `reference/`, which is git-ignored. Never commit them.
+
+### Comparing engines and voices
+
+Both pages accept query overrides, for A/B listening:
+
+- Default: Piper LibriTTS-R, speaker 100. `?voice=<0-903>` picks another of its 904 speakers, for example `?voice=731`.
+- `?engine=kokoro&voice=<id>`, for example `?engine=kokoro&voice=af_bella`, uses Kokoro instead.
+
+The tone defaults are fitted to the default speaker; other voices may want different Tone settings.
+
+## Firefox extension: read the selection aloud
+
+`npm run build:extension` writes the extension to `dist-extension/` and packs it as `adjutant-read-aloud.xpi`.
+
+To try it: open `about:debugging#/runtime/this-firefox`, choose "Load Temporary Add-on…" and pick the `.xpi`. Firefox removes temporary add-ons when it restarts; a permanent install needs the package signed by Mozilla (`web-ext sign`, unlisted) or a Firefox build that allows unsigned add-ons (Developer Edition, Nightly, ESR).
+
+Select text, then right-click and choose "Read aloud (Adjutant voice)", click the toolbar button, or press Alt+Shift+A. The button and shortcut also stop the reading. The voice model (about 80 MB) is downloaded on first use and kept; everything else is inside the package. To change the voice, paste a link from the page into the extension's preferences.
+
+Sources: `extension/` (manifest, background page, preferences) and `src/extension/` (text chunking). The voice and effect code is shared with the page.
+
+## Claude Desktop through the effect (live)
+
+`scripts/claude-voice-fx.sh` plays Claude Desktop's voice mode through the Adjutant effect as it speaks: the metal,
+the doubling, the echo and the room, over Claude's own voice (its speaker and pitch stay Claude's; only the speaker's
+own speech gets the delivery). Build once with `npm run build:live` (writes `dist-cli/live.js`), then:
+
+    scripts/claude-voice-fx.sh          # on: Claude Desktop's sound goes through the effect (start it before or after the app)
+    scripts/claude-voice-fx.sh stop     # off: back to the speakers as it was
+    scripts/claude-voice-fx.sh status
+
+It makes a PulseAudio null sink, `adjutant_fx`, moves Claude Desktop's streams there (found by their process under
+`/usr/lib/claude-desktop`, new ones as they open), and runs `parec` from its monitor into `src/node/live.ts`, the same
+effect chain as `buildChain`, out to the default output (about 0.1 s later). Other programs are not touched.
+`ADJUTANT_FX_LINK='#echoMix=0'` (or a page address) changes the settings. Use headphones: Claude's echo cancelling
+expects its own plain voice, so from the speakers it may hear itself and stop talking.
+
+## Phone voice (Claude app on Android)
+
+A small MCP App server on the laptop runs the same speaker and returns an audio player into a chat in a claude.ai Project, "Adjutant voice", through a custom connector and a Tailscale Funnel. Type `say <text>` (spoken exactly) or `spell <text>` (reworded for the ear first) and tap Play. The laptop must be on. Setup, the Funnel's public address and how to stop it: [phone/README.md](phone/README.md).
+
 ## How speakers take turns
 
 Speakers take turns through a lock file, so two voices never overlap. A notification (`say.js --priority`) takes the speaker from a reading: the reading stops and, when the notification has been said, comes back by a fixed rule over where it was cut (`src/node/interrupt.ts`): the paragraph again, or a return phrase and the cut sentence, or a continuing phrase and the next sentence.
@@ -155,17 +214,22 @@ Speakers take turns through a lock file, so two voices never overlap. A notifica
 
 - `src/node/` the speaker: rendering, the phrase cache, turn-taking, interruption
 - `src/effect/` the voice effect: parameters, default preset, effect chain, offline renderer
-- `src/tts/` the Piper voices, sentence splitting, Ukrainian stress and numbers
+- `src/tts/` the Piper voices, the browser worker and engine adapters, sentence splitting, Ukrainian stress and numbers
+- `src/page/` the web page; `src/spike/` the tuning page
+- `extension/`, `src/extension/` the Firefox extension
+- `phone/` the phone voice server
+- `presentations/` recorded explainers
 - `vscode-extension/` the notifications
 - `skills/` the Claude Code skills; `scripts/install-skills.sh` installs them
-- `scripts/voice-listen.py`, `scripts/voice.sh` voice mode's listener and its helper
+- `scripts/voice-listen.py`, `scripts/voice.sh`, `scripts/voice-teleport.py` voice mode's listener, its helper and the teleport between sessions
+- `scripts/claude-voice-fx.sh`, `src/node/live.ts` the Claude Desktop effect
 - `openspec/` the specifications and the history of changes
 
-Two specifications, `voice-effect` and `speech-synthesis`, describe the voice as a whole. A few of their requirements (synthesis in the browser, changing the effect while it plays) are met by code on the `full` branch only.
+Two specifications, `voice-effect` and `speech-synthesis`, describe the voice as a whole.
 
 ## Branches
 
-Work on the speaker, the notifications, the skills and voice mode is done on `main` and merged into `full`. `full` is never merged into `main`: that would bring back the parts that were taken out.
+Everything is on `main`. The branch `full` is kept as it was when the two lines were joined again, and is no longer worked on.
 
 ## Credits and licences
 
@@ -213,6 +277,7 @@ The `phonemizer` package includes [eSpeak NG](https://github.com/espeak-ng/espea
 
 - **Speech engine design:** [Piper](https://github.com/OHF-Voice/piper1-gpl), by the Open Home Foundation (earlier `rhasspy/piper`). This project runs Piper's voice models with its own code; it does not include Piper's program.
 - **Ukrainian word stress:** the dictionary of [ukrainian-word-stress](https://github.com/lang-uk/ukrainian-word-stress) by lang-uk (MIT licence), repacked as `src/tts/uk/uk-stress.bin.gz`.
+- **Comparison engine on the web page:** [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) (Apache 2.0), through `kokoro-js`.
 - **The two prepared lines** in `src/node/lines/` were spoken by this project's voice and re-pitched with a vocoder (`scripts/shape-line.py`). No game audio is in them.
 
 The Adjutant is a character of StarCraft, by Blizzard Entertainment. This project imitates the style of that voice with a synthetic one. It uses and ships no game audio; a few of her short phrases are quoted in the skills and the design notes, as markers of her manner.
