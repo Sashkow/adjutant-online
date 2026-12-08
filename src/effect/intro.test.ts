@@ -75,6 +75,50 @@ describe('withStatic', () => {
   });
 });
 
+describe('comlink', () => {
+  it('is a strong pulse, a weaker one, then silence, pitched near 3 kHz', async () => {
+    const { comlink } = await import('./intro');
+    const sr = 22050;
+    const tone = comlink(sr);
+    const level = (from: number, to: number) => {
+      let s = 0;
+      for (let i = Math.round(from * sr); i < Math.round(to * sr); i++) s += tone[i] * tone[i];
+      return Math.sqrt(s / (Math.round(to * sr) - Math.round(from * sr)));
+    };
+    expect(tone.length).toBe(Math.round(0.415 * sr));
+    expect(level(0.003, 0.045)).toBeGreaterThan(level(0.075, 0.11) * 1.5); // first pulse louder
+    expect(level(0.066, 0.082)).toBeGreaterThan(level(0.052, 0.064) * 1.5); // a dip between the pulses
+    expect(level(0.13, 0.41)).toBe(0); // silence before the words
+    let crossings = 0;
+    for (let i = Math.round(0.005 * sr) + 1; i < Math.round(0.045 * sr); i++) if (tone[i - 1] < 0 !== tone[i] < 0) crossings++;
+    const hz = crossings / 2 / 0.04;
+    expect(hz).toBeGreaterThan(2000);
+    expect(hz).toBeLessThan(3600);
+  });
+});
+
+describe('chatter', () => {
+  it('fills the time with short tones from a few pitches, the same every time', async () => {
+    const { chatter, withChatter } = await import('./intro');
+    const sr = 22050;
+    const a = chatter(sr, 2);
+    expect(a.length).toBe(2 * sr);
+    expect(Array.from(chatter(sr, 2).subarray(0, 2000))).toEqual(Array.from(a.subarray(0, 2000)));
+    // Pitch changes: count zero crossings per 20 ms window; more than two different rates over two seconds.
+    const rates = new Set<number>();
+    for (let w = 0; w + 0.02 <= 2; w += 0.1) {
+      let n = 0;
+      for (let i = Math.round(w * sr) + 1; i < Math.round((w + 0.02) * sr); i++) if (a[i - 1] < 0 !== a[i] < 0) n++;
+      rates.add(Math.round(n / 4));
+    }
+    expect(rates.size).toBeGreaterThan(2);
+    const speech = new Float32Array(sr).map((_, i) => 0.3 * Math.sin((2 * Math.PI * 200 * i) / sr));
+    const mixed = withChatter(speech, sr, 0.12);
+    expect(mixed.length).toBe(speech.length);
+    expect(mixed.some((v, i) => v !== speech[i])).toBe(true);
+  });
+});
+
 describe('doubleBeep', () => {
   it('is two beeps with a short gap, then silence, each a high note followed by a lower one', async () => {
     const { doubleBeep } = await import('./intro');

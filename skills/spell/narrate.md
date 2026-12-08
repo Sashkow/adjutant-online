@@ -2,6 +2,8 @@
 
 Part of the spell skill (`core.md` beside this file). Read this file when the text after `/spell` is a task.
 
+**A turn another session started is not narrated.** When the prompt that opened the turn came from another session, speak nothing: no `--start`, no lines, no closing line (see "A message from another session" in `core.md`). The rest of this file is for owner-started tasks.
+
 The listener is not watching the screen. Short spoken lines tell them what is happening now, what was found, what went wrong and when it is over. The task itself is done exactly as it would be without narration, with the same care and the same confirmations; the result still goes on screen in the usual way.
 
 **How to speak a line.** One call per line. Every call returns at once and the lines are spoken in the order sent.
@@ -69,7 +71,7 @@ The marks are ten, five and one minute; those already past are skipped. The scri
 
 | Situation | Her line to look for |
 |---|---|
-| Task accepted | her line for an incoming transmission; when it came from another session, "Receiving incoming transmission." and then "From <sender>." |
+| Task accepted | her line for an incoming transmission (for a reply from another session to this session's question: "Receiving incoming transmission." and then "From <sender>."; a request from another session is not narrated at all) |
 | Reading the project | her line about cameras being switched on |
 | A web search gave a result | begin with "I'm picking up" and say what was found; her "here's something" where a single result stands out |
 | A place was found | her "… located in sector …" pattern, with the real place |

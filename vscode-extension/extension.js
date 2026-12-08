@@ -171,10 +171,10 @@ function handleEvent(file) {
     if (event.cwd === REPHRASE_DIR) return; // the rewording call itself; announcing it would loop
     // The turn that started a reading aloud: announcing it would interrupt that reading.
     if (hook.takeQuiet(event.cwd)) { log.appendLine('quiet: this turn started a reading'); return; }
-    // A turn that another session started. In voice mode the session that holds the voice reports it, so this
-    // one stays silent; otherwise it names itself and the sender.
+    // A turn that another session started is never announced, with or without voice mode: the session that
+    // asked reports the exchange once, when the reply arrives.
     const peer = hook.peerOfTurn(event.transcript_path);
-    if (peer && hook.voiceModeActive()) { log.appendLine(`quiet: turn started by ${peer.name || 'another session'}; voice mode speaks for all`); return; }
+    if (!hook.announcesTurn(peer)) { log.appendLine(`quiet: turn started by ${peer.name || 'another session'}; the asking session reports it`); return; }
     // A turn whose length cannot be worked out is announced, so nothing long goes unreported.
     const seconds = hook.turnSeconds(event.transcript_path);
     if (!peer && seconds !== undefined && seconds < config().get('minimumSeconds')) { // a message from a session is always reported
@@ -183,7 +183,7 @@ function handleEvent(file) {
     }
     const message = event.last_assistant_message || hook.lastAssistantText(event.transcript_path);
     const source = sourceName({ project: projectOf(event.cwd), folder: event.cwd, topic: hook.sessionTopic(event.transcript_path) });
-    say(claudeMessage(message), false, asksQuestion(message), source, peer ? peer.name || 'another session' : '', event.cwd);
+    say(claudeMessage(message), false, asksQuestion(message), source, '', event.cwd);
   };
   if (inWorkspace(event.cwd)) claim();
   else setTimeout(claim, FOREIGN_WINDOW_DELAY_MS);
@@ -207,6 +207,77 @@ function watchClaude(context) {
   try { watcher = fs.watch(hook.EVENTS_DIR, scan); } catch { /* fall back to the timer alone */ }
   const timer = setInterval(scan, 3000);
   context.subscriptions.push({ dispose() { watcher?.close(); clearInterval(timer); } });
+}
+
+// ---- Teleport: type /adjutant-online into another session's terminal ------
+
+const VOICE_DIR = path.dirname(hook.EVENTS_DIR);
+const TERMINALS_FILE = path.join(VOICE_DIR, `terminals-${process.pid}.json`);
+const TELEPORT_REQUEST = path.join(VOICE_DIR, 'teleport-request.json');
+const TELEPORT_RESULT = path.join(VOICE_DIR, 'teleport-result.json');
+const TELEPORT_MAX_AGE_MS = 10_000;
+/** The only text this extension ever types into a terminal. */
+const TELEPORT_COMMAND = '/adjutant-online';
+
+/** Lists this window's terminals with their shell process ids, for voice-teleport.py. */
+async function reportTerminals() {
+  const list = [];
+  for (const t of vscode.window.terminals) {
+    let shellPid;
+    try { shellPid = await t.processId; } catch { shellPid = undefined; }
+    if (shellPid) list.push({ name: t.name, shellPid });
+  }
+  try {
+    fs.mkdirSync(VOICE_DIR, { recursive: true });
+    fs.writeFileSync(`${TERMINALS_FILE}.tmp`, JSON.stringify(list));
+    fs.renameSync(`${TERMINALS_FILE}.tmp`, TERMINALS_FILE);
+  } catch (e) { log.appendLine(`teleport: could not list terminals: ${e.message}`); }
+}
+
+function writeResult(result) {
+  try {
+    fs.writeFileSync(`${TELEPORT_RESULT}.tmp`, JSON.stringify({ ...result, time: Date.now() / 1000 }));
+    fs.renameSync(`${TELEPORT_RESULT}.tmp`, TELEPORT_RESULT);
+  } catch (e) { log.appendLine(`teleport: could not write the result: ${e.message}`); }
+}
+
+/** Answers a teleport request if the target terminal is in this window. Types only TELEPORT_COMMAND. */
+async function handleTeleport() {
+  let request;
+  try {
+    if (Date.now() - fs.statSync(TELEPORT_REQUEST).mtimeMs > TELEPORT_MAX_AGE_MS) return;
+    request = JSON.parse(fs.readFileSync(TELEPORT_REQUEST, 'utf8'));
+  } catch { return; } // no request, or not complete yet
+  const shellPid = Number(request.shellPid);
+  if (!shellPid) return;
+  let target;
+  for (const t of vscode.window.terminals) {
+    try { if ((await t.processId) === shellPid) { target = t; break; } } catch { /* a closed terminal */ }
+  }
+  if (!target) return; // another window's terminal
+  const mine = `${TELEPORT_REQUEST}.claimed-${process.pid}`;
+  try { fs.renameSync(TELEPORT_REQUEST, mine); fs.unlinkSync(mine); } catch { return; } // already answered
+  // The Enter goes separately: arriving with the text, Claude Code may take it as part of a paste.
+  target.sendText(TELEPORT_COMMAND, false);
+  await new Promise((r) => setTimeout(r, 300));
+  target.sendText('\r', false);
+  log.appendLine(`teleport: typed ${TELEPORT_COMMAND} into "${target.name}" (shell ${shellPid})`);
+  writeResult({ status: 'sent', shellPid });
+}
+
+function watchTeleport(context) {
+  fs.mkdirSync(VOICE_DIR, { recursive: true });
+  void reportTerminals();
+  let watcher;
+  try {
+    watcher = fs.watch(VOICE_DIR, (_, name) => { if (name === path.basename(TELEPORT_REQUEST)) void handleTeleport(); });
+  } catch { /* the timer below still answers */ }
+  const timer = setInterval(() => { void reportTerminals(); void handleTeleport(); }, 2000);
+  context.subscriptions.push(
+    vscode.window.onDidOpenTerminal(() => void reportTerminals()),
+    vscode.window.onDidCloseTerminal(() => void reportTerminals()),
+    { dispose() { watcher?.close(); clearInterval(timer); try { fs.unlinkSync(TERMINALS_FILE); } catch { /* gone */ } } },
+  );
 }
 
 async function offerHook(context) {
@@ -237,6 +308,7 @@ function activate(context) {
   watchTasks(context);
   watchTerminal(context);
   watchClaude(context);
+  watchTeleport(context);
   void offerHook(context);
 }
 

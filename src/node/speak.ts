@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { DEFAULT_PRESET } from '../effect/preset';
 import type { Settings } from '../effect/params';
 import { prepare, synthOptions } from '../effect/delivery';
-import { DOUBLE_BEEP_LEVEL, doubleBeep, introTone, withIntro } from '../effect/intro';
+import { CHATTER_LEVEL, COMLINK_LEVEL, DOUBLE_BEEP_LEVEL, comlink, doubleBeep, introTone, withChatter, withIntro } from '../effect/intro';
 import { RENDER_SAMPLE_RATE, loopCompensation } from '../effect/graph';
 import { renderOffline } from '../effect/render';
 import { decodeWav, encodeWav } from '../audio/wav';
@@ -109,7 +109,7 @@ export function pathContext(position?: string): PathContext {
  * one (the next paragraph of a reading) the short blip that separates paragraphs; or the double beep
  * that opens a reading.
  */
-export async function renderToFile(text: string, settings: Settings, onProgress: (loaded: number, total: number) => void = () => {}, lead: 'intro' | 'blip' | 'double-beep' = 'intro', position?: string): Promise<string> {
+export async function renderToFile(text: string, settings: Settings, onProgress: (loaded: number, total: number) => void = () => {}, lead: 'intro' | 'blip' | 'double-beep' | 'comlink' = 'intro', position?: string): Promise<string> {
   // File paths become phrases before anything else; the saved or shown text keeps the path.
   await ensureWordList(text, async () => {
     const bytes = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'tts', 'data', 'words.txt.gz'));
@@ -118,7 +118,7 @@ export async function renderToFile(text: string, settings: Settings, onProgress:
   text = prepareSpeech(text, pathContext(position));
   if (lead !== 'intro') settings = { ...settings, introLevel: 0 };
   mkdirSync(SPOKEN_DIR, { recursive: true });
-  const key = createHash('sha1').update(JSON.stringify([VOICE_VERSION, text, preparedStamp(text), settings, ...(lead === 'intro' ? [] : [lead === 'double-beep' ? 'double-beep-3' : lead])])).digest('hex');
+  const key = createHash('sha1').update(JSON.stringify([VOICE_VERSION, text, preparedStamp(text), settings, ...(lead === 'intro' ? [] : [lead === 'double-beep' ? 'double-beep-3' : lead === 'comlink' ? 'comlink-2' : lead])])).digest('hex');
   const file = join(SPOKEN_DIR, `${key}.wav`);
   if (existsSync(file)) return file;
 
@@ -177,10 +177,14 @@ export async function renderToFile(text: string, settings: Settings, onProgress:
   if (lead === 'double-beep') {
     // Added after the effect chain, so the beep stays dry while the voice carries the effect.
     rendered = withIntro(rendered, RENDER_SAMPLE_RATE, DOUBLE_BEEP_LEVEL, doubleBeep(RENDER_SAMPLE_RATE));
+  } else if (lead === 'comlink') {
+    // The briefing's com-link blip and the data chatter under the words, both dry, for a report of many transmissions.
+    rendered = withIntro(withChatter(rendered, RENDER_SAMPLE_RATE, CHATTER_LEVEL), RENDER_SAMPLE_RATE, COMLINK_LEVEL, comlink(RENDER_SAMPLE_RATE));
   }
   // Where each sentence begins in the finished audio, so a reading that is interrupted knows where it was.
   const leadSeconds = (settings.introLevel > 0 ? introTone(speech.sampleRate).length / speech.sampleRate : 0)
-    + (lead === 'double-beep' ? doubleBeep(RENDER_SAMPLE_RATE).length / RENDER_SAMPLE_RATE : 0);
+    + (lead === 'double-beep' ? doubleBeep(RENDER_SAMPLE_RATE).length / RENDER_SAMPLE_RATE : 0)
+    + (lead === 'comlink' ? comlink(RENDER_SAMPLE_RATE).length / RENDER_SAMPLE_RATE : 0);
   const marks: Marks = {
     starts: (lead === 'blip' ? bounds.slice(1) : bounds).map(([start]) => leadSeconds + start / speech.sampleRate),
     seconds: rendered.length / RENDER_SAMPLE_RATE,

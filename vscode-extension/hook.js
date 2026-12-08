@@ -112,6 +112,9 @@ function peerOfTurn(transcriptPath) {
   return null;
 }
 
+/** Whether the end of a turn is announced: not when another session started it (`peer` from peerOfTurn). */
+function announcesTurn(peer) { return !peer; }
+
 /** True while the voice-mode listener runs: its pid file names a living process. */
 function voiceModeActive(dir = path.join(path.dirname(EVENTS_DIR), 'voice')) {
   try {
@@ -164,7 +167,7 @@ function takeQuiet(cwd, now = Date.now(), dir = QUIET_DIR) {
   } catch { return false; }
 }
 
-module.exports = { EVENTS_DIR, SETTINGS, QUIET_MAX_AGE_MS, installed, install, remove, lastAssistantText, turnSeconds, peerOfTurn, voiceModeActive, takeQuiet, sessionTopic };
+module.exports = { EVENTS_DIR, SETTINGS, QUIET_MAX_AGE_MS, installed, install, remove, lastAssistantText, turnSeconds, peerOfTurn, announcesTurn, voiceModeActive, takeQuiet, sessionTopic };
 
 if (require.main === module) {
   const action = process.argv[2];

@@ -3,6 +3,7 @@
 #   narrate.sh --start                      begin a narrated task (forgets the lines of the last one)
 #   narrate.sh "line"                       queue one line; it is dropped if it waits too long
 #   narrate.sh --keep "line"                queue a line that must be heard (problem, question, closing line)
+#   narrate.sh --keep --comlink "line"      the same, opened with the briefing's com-link blip (many transmissions)
 #   narrate.sh --countdown SECONDS "event"  speak "Ten/Five/One minute(s) until event." at those marks
 #   narrate.sh --countdown-cancel           the wait ended early: forget the marks not yet spoken
 #   narrate.sh --stop                       end the line being spoken, the queue and the countdown
@@ -66,7 +67,7 @@ case "$1" in
     lead="$2"; keep="$3"; before="$4"; text="$5"
     trap 'rm -f "$state/pids/$$"' EXIT
     trap 'exit 143' TERM INT
-    node "$say" --no-play "$lead" "$text" || exit 1          # prepared while earlier lines are still speaking
+    node "$say" --origin "${ADJUTANT_ORIGIN:-owner}" --no-play "$lead" "$text" || exit 1          # prepared while earlier lines are still speaking
     queued=$(date +%s)                                       # the wait counts from when the line could have been spoken
     while [ -n "$before" ] && kill -0 "$before" 2>/dev/null; do sleep 0.1; done
     waited=$(( $(date +%s) - queued ))
@@ -74,11 +75,12 @@ case "$1" in
       echo "$(date +%T) dropped after ${waited} s: $text" >> "$state/log"; exit 0
     fi
     echo "$(date +%T) spoken after ${waited} s: $text" >> "$state/log"
-    node "$say" "$lead" "$text" & wait $!
+    node "$say" --origin "${ADJUTANT_ORIGIN:-owner}" "$lead" "$text" & wait $!
     exit 0 ;;
 esac
 
 keep=""; [ "$1" = "--keep" ] && { keep=keep; shift; }
+comlink=""; [ "$1" = "--comlink" ] && { comlink=1; shift; }
 text="$*"
 [ -n "${text//[[:space:]]/}" ] || { echo "usage: narrate.sh [--keep] \"line\"" >&2; exit 2; }
 [ -f "$say" ] || { echo "The speaker is not built. Run: npm run build:cli (in $root)" >&2; exit 1; }
@@ -86,6 +88,7 @@ text="$*"
 quiet
 count=$(cat "$state/count" 2>/dev/null || echo 0)
 lead="--blip"; [ "$count" -eq 0 ] && lead="--double-beep"   # a task opens with the double beep
+[ -n "$comlink" ] && lead="--comlink"                         # a report of many transmissions
 echo $((count + 1)) > "$state/count"
 printf '%s\n\n' "$text" >> "$last"
 before=$(cat "$state/last.pid" 2>/dev/null)

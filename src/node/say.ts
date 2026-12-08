@@ -8,14 +8,17 @@ import { CACHE_DIR, marksOf, playFile, readingInProgress, renderToFile, settings
 
 /**
  * Speak text in the voice from the command line:
- *   node dist-cli/say.js [--link <page address with settings>] [--out file.wav] [--no-play] [--blip | --double-beep]
+ *   node dist-cli/say.js [--link <page address with settings>] [--out file.wav] [--no-play] [--blip | --double-beep | --comlink]
  *                        [--priority] [--alert] [--topic <subject>] [--variant a|b|c|d] [--position <folder>] <text...>
  * --blip opens with the short between-paragraphs blip in place of the intro tone, for a piece that
  * continues an earlier one. --double-beep opens with a two-tone "com-link" beep, for the start of a reading.
+ * --comlink opens with the briefing's com-link blip, for a report of many transmissions.
  * --priority (a notification) takes the speaker from a reading in progress; the reading comes back afterwards.
  * --alert, with --priority, opens with "Priority alert!" ("Увага!" for Ukrainian) if a reading was interrupted.
  * --variant shifts the voice by a named offset (pitch, voice size, doubling), to tell sessions apart.
  * --topic names what the text is about, for the words that lead back into it after an interruption.
+ * --origin owner|peer says which kind of turn the text comes from; it is recorded for a message relay and
+ * changes nothing about playback.
  * --position is the working folder of the session the text comes from (default: this folder); relative file
  * paths in the text are said relative to it ("at this location", "directly below our position").
  */
@@ -29,10 +32,11 @@ const out = take('--out');
 const topic = take('--topic');
 const variant = take('--variant');
 const position = take('--position') ?? process.cwd();
-const FLAGS = ['--no-play', '--blip', '--double-beep', '--priority', '--alert'];
+const origin = take('--origin') === 'peer' ? 'peer' : 'owner';
+const FLAGS = ['--no-play', '--blip', '--double-beep', '--comlink', '--priority', '--alert'];
 const noPlay = args.includes('--no-play');
 const priority = args.includes('--priority');
-const lead = args.includes('--blip') ? 'blip' : args.includes('--double-beep') ? 'double-beep' : 'intro';
+const lead = args.includes('--blip') ? 'blip' : args.includes('--double-beep') ? 'double-beep' : args.includes('--comlink') ? 'comlink' : 'intro';
 let text = args.filter((a) => !FLAGS.includes(a)).join(' ');
 if (priority && args.includes('--alert') && readingInProgress()) text = withAlert(text, isUkrainian(text));
 
@@ -62,7 +66,16 @@ function nextTurn(): number {
   return n;
 }
 
+/** The origin of the latest line, for a message relay (none runs yet). */
+function recordOrigin(words: string): void {
+  try {
+    mkdirSync(CACHE_DIR, { recursive: true });
+    writeFileSync(join(CACHE_DIR, 'last-origin.json'), JSON.stringify({ origin, text: words, time: Date.now() / 1000 }));
+  } catch { /* the tag is only for a relay */ }
+}
+
 try {
+  recordOrigin(text);
   let shown = -1;
   const settings = applyVariant(settingsFromLink(link), variant);
   const file = await renderToFile(text, settings, (loaded, total) => {

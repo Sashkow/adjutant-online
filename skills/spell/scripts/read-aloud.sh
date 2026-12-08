@@ -61,9 +61,9 @@ speak() {
       *) ;;  # "current" or unknown: the voice as it is now
     esac
   fi
-  node "$say" --no-play "${lead[@]}" "$text" || { echo "could not prepare a paragraph" >&2; para=""; return; }
+  node "$say" --origin "${ADJUTANT_ORIGIN:-owner}" --no-play "${lead[@]}" "$text" || { echo "could not prepare a paragraph" >&2; para=""; return; }
   [ -n "$playing" ] && wait "$playing"
-  node "$say" "${lead[@]}" "${about[@]}" "$text" & playing=$!   # already prepared, so this only plays it
+  node "$say" --origin "${ADJUTANT_ORIGIN:-owner}" "${lead[@]}" "${about[@]}" "$text" & playing=$!   # already prepared, so this only plays it
   echo "$playing" > "$pidfile.playing"
   printf '%s\n\n' "$whole" >> "$last"
   count=$((count + 1)); para=""

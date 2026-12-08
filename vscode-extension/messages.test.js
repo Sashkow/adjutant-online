@@ -173,3 +173,31 @@ describe('messages between sessions', () => {
       .toBe('Message from Adjutant online. Receiving incoming transmission from The diplomat, two. Done.');
   });
 });
+
+describe('turns started by another session', async () => {
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const hook = (await import('./hook.js')).default;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'peer-'));
+  const transcript = (name, entry) => {
+    const file = path.join(dir, name);
+    fs.writeFileSync(file, JSON.stringify({ type: 'user', ...entry }) + '\n');
+    return file;
+  };
+
+  it('is not announced, whether or not voice mode is on', () => {
+    const peer = hook.peerOfTurn(transcript('peer.jsonl', { turnOrigin: 'peer', origin: { kind: 'peer', name: 'gene-3' } }));
+    expect(peer).toEqual({ name: 'gene-3' });
+    expect(hook.announcesTurn(peer)).toBe(false);
+  });
+  it('is announced when the owner started it', () => {
+    const peer = hook.peerOfTurn(transcript('owner.jsonl', { turnOrigin: 'human' }));
+    expect(peer).toBe(null);
+    expect(hook.announcesTurn(peer)).toBe(true);
+  });
+  it('is announced when it is a hand-back from the own helper agent', () => {
+    const peer = hook.peerOfTurn(transcript('handback.jsonl', { turnOrigin: 'peer', origin: { kind: 'peer', handback: true } }));
+    expect(hook.announcesTurn(peer)).toBe(true);
+  });
+});

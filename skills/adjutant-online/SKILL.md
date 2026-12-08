@@ -15,6 +15,7 @@ Helper: `{{ADJUTANT_ROOT}}/scripts/voice.sh` (called `voice.sh` below). Speaker:
 1. `voice.sh start` (it ends a listener that another session started; the latest session takes the microphone).
 2. Start a Monitor with the command `voice.sh follow` (full path), `timeout_ms` 1800000, description "Adjutant voice mode". Remember its task id.
 3. When the event `READY` arrives, say the opening line with `narrate.sh --start; narrate.sh --keep "…"` and write one line on screen: voice mode is on, and how to end it. The opening line:
+   - First run `voice.sh arrived`. Exit status 0 means another session sent the voice here by teleport: say `narrate.sh --start; narrate.sh --keep "Teleportation complete. Adjutant online."`, with no greeting and without touching the greeting file, and skip the rest of this list.
    - Read the clock: `TZ=Europe/Kyiv date +%H` and `TZ=Europe/Kyiv date +%F`. Never guess the time of day.
    - If the hour is 18 to 23 and the file `~/.cache/adjutant-voice/greeted-evening-<that date>` does not exist: say "Adjutant online. Good evening, Majustrait." and create the file. ("Majustrait" is "Magistrate" spelled for the voice; write "Magistrate" on screen.) This is how she opens the first briefing of the game.
    - At any other hour, or if the file exists: say "Adjutant online." only. There is no morning or afternoon greeting: in the game she says "Good morning" only to a Captain.
@@ -31,6 +32,7 @@ A Monitor lasts thirty minutes at most. When it expires and voice mode was not s
 | `CUT n` | A request reached the longest allowed length (`VOICE_MAX_PHRASE`, 120 seconds by default) and was cut after n seconds; what was said up to there arrives as the `HEARD` line just before or after. Write one line on screen ("The request was cut at n seconds."). Say nothing aloud. |
 | `PAUSED` | Other sound from the computer keeps listening shut. Write one line on screen ("Listening is paused while the computer plays sound."). Say nothing aloud. |
 | `RESUMED` | Write one line on screen ("Listening has resumed."). Say nothing aloud. |
+| `HANDED-OVER …` | Another session took the voice (a teleport, or `/adjutant-online` typed there). Stop the Monitor and leave voice mode. Say nothing and write nothing more than one line on screen. |
 | `ENDED …` | The listener stopped without being asked. Tell the user on screen, and offer to start it again. |
 
 Recognition makes mistakes. Read each phrase for what the user most likely meant in the context of the conversation ("get status" is "git status"). If a phrase makes no sense as a request, or is plainly not addressed to you (half a sentence, talk with someone else), say "Please repeat." and do nothing. Never act on a guess when the action changes something.
@@ -49,11 +51,17 @@ A typed message is handled as usual, and its answer is also spoken while voice m
 
 ## Messages from other sessions
 
-While voice mode is on, this session speaks for all. When a message reaches it from another session (not a helper agent you started yourself), say, each with `--keep`: "Receiving incoming transmission.", then "From <sender>." (a number at the end of the name in words: "Adjutant online, ninety six"), then the report in your own words, one to three sentences. The notifier does not speak the closing message of a turn that another session started, so each fact is heard once. If the report holds a question that only the user can answer, speak it with the alert opening ("Priority alert! …"). Details stay on screen.
+One voice speaks for each exchange: the session that asked. A **request** from another session (a turn it started; not a helper agent you started yourself) is handled silently: speak nothing, write on screen only, and put any question that only the user can answer into the written reply. A **reply** to a question this session asked is announced and reported: say, each with `--keep`, "Receiving incoming transmission.", then "From <sender>." (a number at the end of the name in words: "Adjutant online, ninety six"), then the report in your own words. When this session asked several sessions at once, or the exchange had several rounds, say "I'm picking up a high number of transmissions." instead of "Receiving incoming transmission.", with the com-link blip: `narrate.sh --keep --comlink "I'm picking up a high number of transmissions."`; a single exchange keeps the usual line. If it holds a question that only the user can answer, speak it with the alert opening ("Priority alert! …"). Details stay on screen. The notifier speaks nothing for a turn that another session started, in voice mode or not.
+
+A reply that carries "Exchanges on the way" (a chain) is reported as its general meaning in a few sentences, ending with "Ask me if you want the whole chain." when more than one session was involved beyond this one; on a spoken yes, retell every step in order. The rules are in `~/.claude/skills/spell/core.md`, "A message from another session".
+
+## Moving the voice to another session
+
+Any spoken request to move the voice to another session ("move to the radio session", "teleport to seven D", "patch me through to the gene project") is handled by the `adjutant-teleport` skill: read `~/.claude/skills/adjutant-teleport/SKILL.md` and follow it. It needs no confirmation (below).
 
 ## Requests that change something: the confirmation
 
-This applies to a **spoken** request that would change the codebase (edit, create, move or delete a file; commit; install) or do anything that may not be undoable (push, send, publish, delete outside git, run a migration, kill a process). Reading, searching, answering and running tests need no confirmation.
+This applies to a **spoken** request that would change the codebase (edit, create, move or delete a file; commit; install) or do anything that may not be undoable (push, send, publish, delete outside git, run a migration, kill a process). Reading, searching, answering and running tests need no confirmation. Moving the voice to another session needs none either: it changes no file and is undone by another move.
 
 1. Prepare everything that can be prepared without changing anything. Then say, each with `--keep`: "Nuclear missile ready." then what you understood the action to be, in one plain sentence, then "Say the action to confirm." Run `voice.sh clear-stop`. End your turn and wait.
 2. The next phrase decides:
