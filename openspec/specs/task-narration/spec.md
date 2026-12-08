@@ -110,11 +110,15 @@ When the owner asks for unused shells to be closed and the agent closes one, "Ab
 - **THEN** it is not closed and the line is not spoken for it
 
 ### Requirement: A message from another session is announced with her line
-When a message arrives from another Claude session, "Receiving incoming transmission." SHALL be spoken before the agent acts on it. This holds with or without the fanservice word and also outside a narrated task.
+When a reply arrives from another Claude session to a message this session sent, "Receiving incoming transmission." SHALL be spoken before the agent reports it. This holds with or without the fanservice word and also outside a narrated task. A session that receives a request from another session (a peer-started turn) SHALL NOT speak the line, or anything else, for that turn.
 
-#### Scenario: Another session sends a message
-- **WHEN** a message from another session arrives while the agent is working
-- **THEN** "Receiving incoming transmission." is spoken once, and the owner is told in writing what the message said
+#### Scenario: Another session replies to this one
+- **WHEN** a reply from another session arrives to a question this session asked
+- **THEN** "Receiving incoming transmission." is spoken once, and the owner is told in writing what the reply said
+
+#### Scenario: Another session asks this one
+- **WHEN** a message from another session arrives that asks this session to do something
+- **THEN** nothing is spoken for that turn
 
 #### Scenario: The agent sends a message
 - **WHEN** the agent sends a message to another session
@@ -202,3 +206,4 @@ The spell skill, in readings and in narrated tasks, SHALL NOT speak "Awaiting or
 #### Scenario: Fanservice reading
 - **WHEN** the owner asks for a fanservice reading of a message that asks them to decide
 - **THEN** "Awaiting orders." is not spoken, as a frame or as a quote
+
