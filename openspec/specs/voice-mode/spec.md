@@ -4,7 +4,7 @@
 A lasting spoken conversation in a Claude Code session: the microphone is listened to, each phrase is a request, and answers are spoken in the Adjutant voice. Created by archiving change adjutant-voice-mode.
 ## Requirements
 ### Requirement: Voice mode is switched on and off by command
-The command `/adjutant-online` SHALL start listening to the microphone, and listening SHALL continue with no silence timeout until it is switched off. The command `/adjutant-offline`, a typed "stop", and the spoken phrase "Adjutant offline" SHALL each switch it off. Switching on and off SHALL each be confirmed with one short spoken line.
+The command `/adjutant-online` SHALL start listening to the microphone, and listening SHALL continue with no silence timeout until it is switched off. The command `/adjutant-offline`, a typed "stop", and the spoken phrase "Adjutant offline" SHALL each switch it off. Switching on and off SHALL each be confirmed with one short spoken line. When another session switches voice mode on, the session that had it SHALL leave voice mode quietly and SHALL NOT report the listener as stopped.
 
 #### Scenario: Long silence
 - **WHEN** voice mode is on and nobody speaks for ten minutes
@@ -24,7 +24,7 @@ The command `/adjutant-online` SHALL start listening to the microphone, and list
 
 #### Scenario: Switched on twice
 - **WHEN** `/adjutant-online` is typed in a second session while the first still listens
-- **THEN** the second session listens and the first no longer receives phrases
+- **THEN** the second session listens, the first no longer receives phrases, and the first says and shows nothing about a stopped listener
 
 ### Requirement: Every recognised phrase is a request
 While voice mode is on, each phrase the owner speaks SHALL reach the session as a request and SHALL be handled as a typed message with the same text would be. No wake word SHALL be needed.
@@ -101,7 +101,7 @@ A spoken answer SHALL be one to three sentences in the Adjutant manner. Code, ta
 - **THEN** no "Message from…" notification follows it
 
 ### Requirement: Risky spoken requests are confirmed aloud
-Before a spoken request changes the codebase or does something that cannot be undone, the Adjutant SHALL say "Nuclear missile ready.", repeat what the request was understood to be, and ask for confirmation. The request SHALL go ahead only if the owner's reply repeats at least part of the action; a bare "yes" SHALL NOT be enough. On acceptance the Adjutant SHALL say "Nuclear launch, detected.", and both nuclear lines SHALL be spoken with the melody of the Adjutant's delivery in StarCraft: in the launch line the pitch rises through "launch", is highest on the first syllable of "detected" and steps down to the end.
+Before a spoken request changes the codebase or does something that cannot be undone, the Adjutant SHALL say "Nuclear missile ready.", repeat what the request was understood to be, and ask for confirmation. The request SHALL go ahead only if the owner's reply repeats at least part of the action; a bare "yes" SHALL NOT be enough. On acceptance the Adjutant SHALL say "Nuclear launch, detected.", and both nuclear lines SHALL be spoken with the melody of the Adjutant's delivery in StarCraft: in the launch line the pitch rises through "launch", is highest on the first syllable of "detected" and steps down to the end. Moving voice mode to another session SHALL NOT be treated as a risky request.
 
 #### Scenario: Confirmation that repeats the action
 - **WHEN** the Adjutant asks to confirm deleting the build folder and the owner says "yes, delete the build folder"
@@ -122,6 +122,10 @@ Before a spoken request changes the codebase or does something that cannot be un
 #### Scenario: A question that changes nothing
 - **WHEN** the owner asks what the last commit was
 - **THEN** it is answered with no confirmation
+
+#### Scenario: Moving the voice
+- **WHEN** the owner says "Patch me through to the radio session."
+- **THEN** the move starts with no confirmation
 
 ### Requirement: A spoken stop halts the work
 After "Nuclear launch, detected.", an action that cannot be undone (deleting, committing, pushing, sending) SHALL wait four seconds, and a phrase like "stop" or "wait" in that time SHALL cancel it before anything has changed. A file edit SHALL start at once. In either case a phrase like "stop" or "wait" heard later SHALL halt the work before its next step, and the Adjutant SHALL say what was and was not done.

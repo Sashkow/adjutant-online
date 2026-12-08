@@ -22,7 +22,7 @@
 - [x] 3.2 Watch `teleport-request.json`; for a request under ten seconds old, find the terminal by shell id, `sendText("/adjutant-online", true)`, delete the request, write `teleport-result.json`
 - [x] 3.3 Type only the fixed string; ignore any other field of the request
 - [x] 3.4 `voice.sh teleport` waits up to five seconds for the result and prints `sent` or the reason
-- [ ] 3.5 Manual test: move between two VS Code terminals with the target tab hidden
+- [x] 3.5 Manual test: move between two VS Code terminals with the target tab hidden
 
 ## 4. Skills and lines
 
@@ -33,6 +33,6 @@
 
 ## 5. Check
 
-- [ ] 5.1 End to end by voice: "Move to …", "Teleport to …" and "Patch me through to …" each move the voice; a single description match moves with no question; several matches are asked about and the chosen one is moved to; the lines and sounds play in order, the old session stays silent
-- [ ] 5.2 Failures: a tab with no Claude session says "Unacceptable landing zone."; unknown target, no choice among several matches, busy target, own session and extension not running say "Landing sequence interrupted."; each keeps the voice
+- [x] 5.1 End to end by voice: "Move to …", "Teleport to …" and "Patch me through to …" each move the voice; a single description match moves with no question; several matches are asked about and the chosen one is moved to; the lines and sounds play in order, the old session stays silent
+- [x] 5.2 Failures: a tab with no Claude session says "Unacceptable landing zone."; unknown target, no choice among several matches, busy target, own session and extension not running say "Landing sequence interrupted."; each keeps the voice
 - [x] 5.3 `openspec validate adjutant-teleport`
