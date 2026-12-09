@@ -2,8 +2,13 @@
 # Speaks text in the Adjutant voice, one paragraph at a time.
 #   read-aloud.sh < text      paragraphs are separated by blank lines
 #   read-aloud.sh --stop      stop a reading that is in progress
-#   read-aloud.sh --again     repeat the latest reading, word for word
+#   read-aloud.sh --again     repeat the latest reading, word for word (a slow one slowly)
+#   read-aloud.sh --slow < text   a slow reading: each line is spoken on its own, then a pause
 # A paragraph may open with "[topic: SUBJECT]" and then "[voice: NAME]"; neither is spoken.
+# In a slow reading a line may then open with "[hard]" (a hard part: a long pause after it, no blip;
+# the owner's choice, 2026-12-10), and "[new]" before a word sounds the paragraph blip before it (a new term). Pauses:
+# ADJUTANT_SLOW_PAUSE after an ordinary line (default 2.5 s), ADJUTANT_SLOW_HARD_PAUSE after a hard
+# line and between paragraphs (default 7 s).
 # The next paragraph is prepared while the current one plays, so the pauses stay short.
 # The speaker program is built in the Adjutant Online project (npm run build:cli there).
 # Set ADJUTANT_VOICE_CLI to use a copy somewhere else.
@@ -11,6 +16,8 @@ root="{{ADJUTANT_ROOT}}"
 say="${ADJUTANT_VOICE_CLI:-$root/dist-cli/say.js}"
 pidfile="${XDG_CACHE_HOME:-$HOME/.cache}/adjutant-voice/read-aloud.pid"
 last="$(dirname "$pidfile")/last-reading.txt"   # what was said, for "show me the text" and --again
+slowmark="$last.slow"   # present and not older than $last: the latest reading was a slow one
+voice="$root/scripts/voice.sh"
 
 if [ "$1" = "--stop" ]; then
   [ -f "$pidfile" ] && pkill -TERM -g "$(cat "$pidfile")" 2>/dev/null
@@ -22,8 +29,10 @@ fi
 if [ "$1" = "--again" ]; then
   [ -s "$last" ] || { echo "Nothing has been read aloud yet." >&2; exit 1; }
   copy="$(mktemp)"; cp "$last" "$copy"   # the reading below rewrites the file it is read from
-  "$0" < "$copy"; code=$?; rm -f "$copy"; exit $code
+  mode=(); [ -f "$slowmark" ] && [ ! "$last" -nt "$slowmark" ] && mode=(--slow)
+  "$0" "${mode[@]}" < "$copy"; code=$?; rm -f "$copy"; exit $code
 fi
+slow=""; [ "$1" = "--slow" ] && slow=1
 [ -f "$say" ] || { echo "The speaker is not built. Run: npm run build:cli (in $root)" >&2; exit 1; }
 
 mkdir -p "$(dirname "$pidfile")"
@@ -39,7 +48,7 @@ quiet="$(dirname "$pidfile")/quiet"; mkdir -p "$quiet"
 find "$quiet" -type f -mmin +2 -delete 2>/dev/null   # markers nobody used are out of date after 30 s
 touch "$quiet/$(printf %s "$PWD" | sha1sum | cut -c1-40)"
 
-: > "$last"
+: > "$last"; rm -f "$slowmark"
 playing=""; count=0; para=""
 speak() {
   [ -z "${para//[[:space:]]/}" ] && return
@@ -68,6 +77,49 @@ speak() {
   printf '%s\n\n' "$whole" >> "$last"
   count=$((count + 1)); para=""
 }
+
+# A slow reading: one line at a time, prepared while the line before plays, then a pause.
+slow_reading() {
+  local lines=() ends=() i n kind text whole lead about pause=""
+  while IFS= read -r line || [ -n "$line" ]; do
+    if [ -z "${line//[[:space:]]/}" ]; then
+      [ "${#lines[@]}" -gt 0 ] && ends[$(( ${#lines[@]} - 1 ))]=1
+    else lines+=("$line"); fi
+  done
+  n=${#lines[@]}
+  trap 'rm -f "$pidfile" "$pidfile.playing"; touch "$slowmark"' EXIT
+  touch "$slowmark"
+  local newpara=1
+  for ((i = 0; i < n; i++)); do
+    whole="${lines[$i]}"; text="$whole"; about=()
+    if [[ "$text" =~ ^\[topic:\ *([^]]*)\]\ *(.*)$ ]]; then about=(--topic "${BASH_REMATCH[1]}"); text="${BASH_REMATCH[2]}"; fi
+    kind=plain
+    if [[ "$text" =~ ^\[hard\]\ *(.*)$ ]]; then kind=hard; text="${BASH_REMATCH[1]}"; fi
+    # The opening sound: the double beep for the reading, the blip for a later paragraph; nothing for any other line.
+    if [ "$count" -eq 0 ]; then lead=(--double-beep)
+    elif [ -n "$newpara" ]; then lead=(--blip)
+    else lead=(--plain); fi
+    ADJUTANT_RELAY=off node "$say" --origin "${ADJUTANT_ORIGIN:-owner}" --no-play "${lead[@]}" "$text" || { echo "could not prepare a line" >&2; continue; }
+    [ -n "$playing" ] && wait "$playing"
+    [ -n "$pause" ] && { sleep "$pause" & wait $!; }   # wait, so a stop ends the pause at once
+    # A spoken stop in voice mode ends the reading between lines.
+    if [ -x "$voice" ] && "$voice" stop-requested 2>/dev/null; then echo "stopped by voice"; break; fi
+    ADJUTANT_RELAY=off node "$say" --origin "${ADJUTANT_ORIGIN:-owner}" "${lead[@]}" "${about[@]}" "$text" & playing=$!
+    echo "$playing" > "$pidfile.playing"
+    printf '%s\n' "$whole" >> "$last"
+    count=$((count + 1))
+    if [ -n "${ends[$i]}" ]; then
+      newpara=1; printf '\n' >> "$last"; pause="${ADJUTANT_SLOW_HARD_PAUSE:-7}"
+    else
+      newpara=""; [ "$kind" = hard ] && pause="${ADJUTANT_SLOW_HARD_PAUSE:-7}" || pause="${ADJUTANT_SLOW_PAUSE:-2.5}"
+    fi
+  done
+  [ -n "$playing" ] && wait "$playing"
+  echo "read $count line(s) aloud, slowly"
+  exit 0
+}
+[ -n "$slow" ] && slow_reading
+
 while IFS= read -r line || [ -n "$line" ]; do
   if [ -z "${line//[[:space:]]/}" ]; then speak; else para="${para:+$para }$line"; fi
 done

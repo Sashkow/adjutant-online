@@ -16,7 +16,7 @@ The listener is not watching the screen. Short spoken lines tell them what is ha
 
 - Send the line in the same step as the action it describes (the same batch of tool calls), so narration costs no extra turn.
 - A plain line that has waited more than 15 seconds for the speaker is dropped, because the work has moved on. Use `--keep` for a line that must be heard: a problem, a refusal, a question, a warning, the closing line.
-- A line that reports a result is sent only after you have seen the result. Never put a result line in the same command as the step it reports ("run the tests, then say that all pass"): if the outcome differs, she has said something false. Lines that announce a start ("Test sequence initiated.") may go in the same command. If a wrong line was spoken, correct it at once with `--keep "Correction: …"`.
+- A line that reports a result is sent only after you have seen the result. Never put a result line in the same command as the step it reports ("run the tests, then say that all pass"): if the outcome differs, she has said something false. Lines that announce a start ("Test sequence initiated.") may go in the same command. If a wrong line was spoken, correct it at once with `--keep "Correction: …"`, before any retry or other step (the owner's rule, 2026-12-10: a release was announced as published when the request had failed).
 - Only the main agent narrates. Do not ask subagents to speak.
 
 **When to speak.** Milestones only, never every tool call:

@@ -36,9 +36,9 @@ echo "   Yes: the model site cannot be reached from there."
 out="$(mktemp -d)"
 trap 'rm -rf "$out"' EXIT
 failed=0
-speak() {  # speak <label> <sentence>
+speak() {  # speak <label> <sentence> [speaker options]
   local file="$out/$1.wav"
-  if unshare -rn node "$say" --no-play --out "$file" "$2" >/dev/null 2>"$out/$1.err" && [ "$(stat -c %s "$file" 2>/dev/null || echo 0)" -gt 1000 ]; then
+  if unshare -rn node "$say" --no-play --out "$file" "${@:3}" "$2" >/dev/null 2>"$out/$1.err" && [ "$(stat -c %s "$file" 2>/dev/null || echo 0)" -gt 1000 ]; then
     echo "   $1: spoken offline ($(stat -c %s "$file") bytes of sound)."
   else
     echo "   $1: FAILED."; sed 's/^/     /' "$out/$1.err" | tail -n 5
@@ -53,6 +53,8 @@ speak English "Offline check at $(date +%H) hours, $(date +%M) minutes and $(dat
 speak "English path" "At $(date +%H):$(date +%M):$(date +%S) the photo was at /usr/share/backgrounds/MirrorbyUdayNakade.jpg and the script at scripts/voice.sh."
 # Numbers are turned into words by the speaker itself; the seconds make the sentence new.
 speak "English numbers" "Experiment 2273 progressing at $(date +%S) percent. Port 8080 is open. Build took 3.5s. Merged commit 2f02c3b. 3/5 passed."
+# A line of a slow reading: no opening sound, the blip before a new term, and a term of several words said word by word.
+speak "Slow reading" "At $(date +%S) seconds we meet [new] isoforms and [new: nuclear norm minimization]." --plain
 [ -f "$ukrainian" ] && speak Ukrainian "Перевірка без мережі о $(date +%H) годині, $(date +%M) хвилин і $(date +%S) секунд."
 
 # Voice mode's speech recognition, if it is set up on this machine.

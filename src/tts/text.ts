@@ -41,6 +41,54 @@ export function splitParagraphs(text: string): { sentences: string[]; startsPara
   return { sentences, startsParagraph };
 }
 
+/** Stands for "[new]" once the text is being prepared: the paragraph blip goes before the words that follow it. */
+export const NEW_TERM = '\uE000';
+/** Around the words of a "[new: several words]" term: they are spoken one by one, distinctly. */
+export const TERM_OPEN = '\uE001';
+export const TERM_CLOSE = '\uE002';
+const NEW_TERM_WRITTEN = /\s*\[new\]\s*/gi;
+const NEW_TERM_SPAN = /\s*\[new:\s*([^\]]+?)\s*\]/gi;
+
+/**
+ * The text with each written "[new]" marker turned into NEW_TERM, and each "[new: words]" into NEW_TERM and the
+ * words between TERM_OPEN and TERM_CLOSE, all of which the speech preparation leaves alone.
+ */
+export const markNewTerms = (text: string): string => text
+  .replace(NEW_TERM_SPAN, (_, words: string) => ` ${NEW_TERM}${TERM_OPEN}${words}${TERM_CLOSE}`)
+  .replace(NEW_TERM_WRITTEN, ` ${NEW_TERM}`).trim();
+
+/**
+ * Sentences split again at each NEW_TERM, so a new term starts its own piece with the paragraph blip in the gap
+ * before it (slow reading: the tone comes before the term, to call attention to it). `leadBlip` says that the
+ * very first piece is marked, so the speech itself should open with the blip.
+ */
+export function splitAtNewTerms(sentences: string[], startsParagraph: boolean[]): { sentences: string[]; blipBefore: boolean[]; leadBlip: boolean; distinct: boolean[] } {
+  const out: string[] = [];
+  const blipBefore: boolean[] = [];
+  const distinct: boolean[] = [];
+  let leadBlip = false;
+  sentences.forEach((sentence, i) => {
+    sentence.split(NEW_TERM).forEach((part, j) => {
+      // A "[new: words]" term is a piece of its own, so it can be spoken word by word.
+      const pieces = part.split(TERM_CLOSE).flatMap((p) => {
+        const at = p.indexOf(TERM_OPEN);
+        if (at < 0) return [{ words: p, term: false }];
+        return [{ words: p.slice(0, at), term: false }, { words: p.slice(at + 1), term: true }];
+      });
+      pieces.forEach(({ words: raw, term }, k) => {
+        const words = raw.trim();
+        if (!/[\p{L}\p{N}]/u.test(words)) return;
+        const marked = j > 0 && pieces.slice(0, k).every((p) => !/[\p{L}\p{N}]/u.test(p.words));
+        if (out.length === 0) leadBlip = marked;
+        blipBefore.push(out.length > 0 && (marked || (startsParagraph[i] && j === 0 && k === 0)));
+        distinct.push(term);
+        out.push(words);
+      });
+    });
+  });
+  return { sentences: out, blipBefore, leadBlip, distinct };
+}
+
 /**
  * Spellings for the voice model only. The model leaves a long silence inside
  * some words; a spelling that sounds the same to a listener avoids it.

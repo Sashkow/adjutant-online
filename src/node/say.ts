@@ -8,11 +8,14 @@ import { CACHE_DIR, marksOf, playFile, readingInProgress, renderToFile, settings
 
 /**
  * Speak text in the voice from the command line:
- *   node dist-cli/say.js [--link <page address with settings>] [--out file.wav] [--no-play] [--blip | --double-beep | --comlink]
+ *   node dist-cli/say.js [--link <page address with settings>] [--out file.wav] [--no-play] [--blip | --double-beep | --comlink | --plain] [--tail-blip]
  *                        [--priority] [--alert] [--topic <subject>] [--variant a|b|c|d] [--position <folder>] <text...>
  * --blip opens with the short between-paragraphs blip in place of the intro tone, for a piece that
  * continues an earlier one. --double-beep opens with a two-tone "com-link" beep, for the start of a reading.
  * --comlink opens with the briefing's com-link blip, for a report of many transmissions.
+ * --plain opens with no sound at all (a line of a slow reading). --tail-blip ends with the paragraph blip after the
+ * last word. A "[new]" in the text sounds the blip before the words after it (a new term, slow reading);
+ * "[new: several words]" also says those words one by one, so each is heard.
  * --priority (a notification) takes the speaker from a reading in progress; the reading comes back afterwards.
  * --alert, with --priority, opens with "Priority alert!" ("Увага!" for Ukrainian) if a reading was interrupted.
  * --variant shifts the voice by a named offset (pitch, voice size, doubling), to tell sessions apart.
@@ -33,10 +36,11 @@ const topic = take('--topic');
 const variant = take('--variant');
 const position = take('--position') ?? process.cwd();
 const origin = take('--origin') === 'peer' ? 'peer' : 'owner';
-const FLAGS = ['--no-play', '--blip', '--double-beep', '--comlink', '--priority', '--alert'];
+const FLAGS = ['--no-play', '--blip', '--double-beep', '--comlink', '--plain', '--tail-blip', '--priority', '--alert'];
 const noPlay = args.includes('--no-play');
 const priority = args.includes('--priority');
-const lead = args.includes('--blip') ? 'blip' : args.includes('--double-beep') ? 'double-beep' : args.includes('--comlink') ? 'comlink' : 'intro';
+const lead = args.includes('--blip') ? 'blip' : args.includes('--double-beep') ? 'double-beep' : args.includes('--comlink') ? 'comlink' : args.includes('--plain') ? 'plain' : 'intro';
+const tailBlip = args.includes('--tail-blip');
 let text = args.filter((a) => !FLAGS.includes(a)).join(' ');
 if (priority && args.includes('--alert') && readingInProgress()) text = withAlert(text, isUkrainian(text));
 
@@ -81,7 +85,7 @@ try {
   const file = await renderToFile(text, settings, (loaded, total) => {
     const pct = Math.floor((100 * loaded) / total / 10) * 10;
     if (pct !== shown) process.stderr.write(`Downloading the voice model… ${shown = pct}%\n`);
-  }, lead, position);
+  }, lead, position, tailBlip);
   if (out) copyFileSync(file, out);
   if (priority && !noPlay) keepNotification(file, text);
   if (!noPlay) {

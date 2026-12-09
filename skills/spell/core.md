@@ -5,6 +5,7 @@ Two uses. With nothing after the command, read the last reply aloud. With text a
 ## What to do
 
 - If the first word after the command is `fanservice`, switch on fanservice mode (read `fanservice.md`) and treat the rest as if that word were not there.
+- If the words after the command ask to read slowly (`slowly`, "spell it slowly"), read with the slow reading in `slow.md` and treat the rest as if those words were not there. Without them, never read slowly.
 - **Nothing after the command:** read the last assistant message before this command: the reply the user has just seen. Not the user's own message, and not tool output. Follow steps 1 to 4.
 - **Text after the command:** it is a task. Do it, and narrate it: read `narrate.md` first. Do not read the task text aloud. Examples: `/spell find why the build is slow`, `/spell me a summary of open tasks` (write the summary, then speak it), `/spell fanservice update the dependencies`.
 - There is no special form for "read exactly this text". If the text is plainly not an instruction (a quotation, a sentence that asks for nothing), read it aloud with steps 1 to 4 and say in your one-line message that you read it and did not treat it as a task.
@@ -17,6 +18,7 @@ The rules for rarer cases are in files beside this one (`core.md` is this file) 
 - `narrate.md`: text after the command is a task to perform and narrate.
 - `ukrainian.md`: the text to speak, or the task, contains Ukrainian. Read it before step 2.
 - `fanservice.md`: the first word after the command is `fanservice`.
+- `slow.md`: the owner asks to read slowly, or to read a document paragraph by paragraph.
 - `voices.md`: the message tells how the voice was made, the user asks for earlier versions of the voice, or the text has `[voice: …]` markers.
 
 Once a file has been read in this conversation, do not read it again.

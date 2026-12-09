@@ -13,7 +13,7 @@ import { RENDER_SAMPLE_RATE, loopCompensation } from '../effect/graph';
 import { renderOffline } from '../effect/render';
 import { decodeWav, encodeWav } from '../audio/wav';
 import { decodeState } from '../effect/link';
-import { joinWithGaps, normalisePeak, projectName, prepareSpeech, sentenceBounds, splitParagraphs, tightenPauses, trimSilence, type PathContext } from '../tts/text';
+import { joinWithGaps, markNewTerms, normalisePeak, splitAtNewTerms, projectName, prepareSpeech, sentenceBounds, splitParagraphs, tightenPauses, trimSilence, type PathContext } from '../tts/text';
 import { ensureWordList } from '../tts/wordlist';
 import { createPiper, type PiperDeps } from '../tts/engines/piper';
 import { checkSha256, expectedSha256, modelFileName } from '../tts/engines/checksums';
@@ -107,22 +107,27 @@ export function pathContext(position?: string): PathContext {
  * The processed speech for `text` as a WAV file on disk. Reuses an earlier rendering of the same words.
  * `lead` is the sound before the first word: the intro tone; for a piece that continues an earlier
  * one (the next paragraph of a reading) the short blip that separates paragraphs; or the double beep
- * that opens a reading.
+ * that opens a reading; or nothing ('plain', a line of a slow reading).
+ * `tailBlip` puts the paragraph blip after the last word (slow reading: the tone after a hard part).
+ * A "[new]" in the text puts the paragraph blip before the words that follow it (slow reading: before a new term);
+ * "[new: several words]" also speaks those words one by one, so each is heard.
  */
-export async function renderToFile(text: string, settings: Settings, onProgress: (loaded: number, total: number) => void = () => {}, lead: 'intro' | 'blip' | 'double-beep' | 'comlink' = 'intro', position?: string): Promise<string> {
+export async function renderToFile(text: string, settings: Settings, onProgress: (loaded: number, total: number) => void = () => {}, lead: 'intro' | 'plain' | 'blip' | 'double-beep' | 'comlink' = 'intro', position?: string, tailBlip = false): Promise<string> {
   // File paths become phrases before anything else; the saved or shown text keeps the path.
   await ensureWordList(text, async () => {
     const bytes = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'tts', 'data', 'words.txt.gz'));
     return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
   });
-  text = prepareSpeech(text, pathContext(position));
+  text = prepareSpeech(markNewTerms(text), pathContext(position));
   if (lead !== 'intro') settings = { ...settings, introLevel: 0 };
   mkdirSync(SPOKEN_DIR, { recursive: true });
-  const key = createHash('sha1').update(JSON.stringify([VOICE_VERSION, text, preparedStamp(text), settings, ...(lead === 'intro' ? [] : [lead === 'double-beep' ? 'double-beep-3' : lead === 'comlink' ? 'comlink-2' : lead])])).digest('hex');
+  const key = createHash('sha1').update(JSON.stringify([VOICE_VERSION, text, preparedStamp(text), settings, ...(lead === 'intro' ? [] : [lead === 'double-beep' ? 'double-beep-3' : lead === 'comlink' ? 'comlink-2' : lead]), ...(tailBlip ? ['tail-blip'] : [])])).digest('hex');
   const file = join(SPOKEN_DIR, `${key}.wav`);
   if (existsSync(file)) return file;
 
-  const { sentences, startsParagraph } = splitParagraphs(text.trim());
+  const paragraphs = splitParagraphs(text.trim());
+  const { sentences, blipBefore, leadBlip, distinct } = splitAtNewTerms(paragraphs.sentences, paragraphs.startsParagraph);
+  if (leadBlip && (lead === 'intro' || lead === 'plain')) lead = 'blip';   // a new term at the very start
   if (sentences.length === 0) throw new Error('There is no text to speak.');
 
   const ort = require('onnxruntime-node');
@@ -148,7 +153,13 @@ export async function renderToFile(text: string, settings: Settings, onProgress:
   const opts = synthOptions(settings);
   const chunks: Float32Array[] = [];
   let sampleRate = 22050;
-  for (const sentence of sentences) {
+  for (const [index, sentence] of sentences.entries()) {
+    if (distinct[index]) {
+      const term = await distinctTerm(engine, sentence, opts.rate);
+      sampleRate = term.sampleRate;
+      chunks.push(term.samples);
+      continue;
+    }
     const ready = process.env.ADJUTANT_RAW_DIR ? undefined : preparedLine(sentence);
     if (ready) {
       sampleRate = ready.sampleRate;
@@ -162,7 +173,7 @@ export async function renderToFile(text: string, settings: Settings, onProgress:
     if (process.env.ADJUTANT_RAW_DIR) writeFileSync(join(process.env.ADJUTANT_RAW_DIR, `raw-${chunks.length}.wav`), Buffer.from(encodeWav(chunk, sampleRate)));
     chunks.push(isAlertWord(sentence) ? alertWord(chunk, sampleRate) : sentence.trim() === WHERE_WAS_I ? whereWasI(chunk) : chunk);
   }
-  let samples = joinWithGaps(chunks, sampleRate, opts.gapMs, opts.blipLevel, startsParagraph);
+  let samples = joinWithGaps(chunks, sampleRate, opts.gapMs, opts.blipLevel, blipBefore);
   let bounds = sentenceBounds(chunks, sampleRate, opts.gapMs);
   if (lead === 'blip') {
     // The same blip that separates paragraphs inside one piece, here opening the piece.
@@ -171,6 +182,10 @@ export async function renderToFile(text: string, settings: Settings, onProgress:
     const shift = samples.length - body;
     // An empty first entry, so every real sentence counts as a later one and keeps its opening lift.
     bounds = [[0, 0], ...bounds.map(([a, b]): [number, number] => [a + shift, b + shift])];
+  }
+  if (tailBlip) {
+    // The same blip again, after the last word: silence, the blip, then the tail of the gap (cut by the player's pause).
+    samples = joinWithGaps([samples, new Float32Array(0)], sampleRate, BLIP_LEAD_MS, opts.blipLevel || DEFAULT_PRESET.blipLevel);
   }
   const speech = prepare({ samples: normalisePeak(samples), sampleRate, bounds }, settings);
   let rendered = await renderOffline(speech.samples, speech.sampleRate, settings);
@@ -194,6 +209,26 @@ export async function renderToFile(text: string, settings: Settings, onProgress:
   renameSync(`${file}.part`, file);
   prune();
   return file;
+}
+
+/** A several-word new term is spoken a little slower than the rest. */
+const TERM_RATE = 0.85;
+
+/**
+ * A new term of several words ("[new: nuclear norm minimization]", slow reading), spoken so that each word is heard:
+ * every word on its own, a little slower, with no tightening of pauses. The silence the model leaves around a
+ * word alone comes to about 0.25-0.4 s between words, like a comma; said in one go, or with commas, or only
+ * slower, the words ran together with no measurable gap (2026-12-10, the owner: "you read it almost like a single word").
+ */
+async function distinctTerm(engine: { synth(text: string, rate: number): Promise<{ samples: Float32Array; sampleRate: number }> }, term: string, rate: number): Promise<{ samples: Float32Array; sampleRate: number }> {
+  const words: Float32Array[] = [];
+  let sampleRate = 22050;
+  for (const word of term.split(/\s+/)) {
+    const out = await engine.synth(word, rate * TERM_RATE);
+    sampleRate = out.sampleRate;
+    words.push(trimSilence(out.samples, sampleRate));
+  }
+  return { samples: joinWithGaps(words, sampleRate, 0), sampleRate };
 }
 
 /** "Увага!" on its own, as it opens a notification that interrupts a reading. */

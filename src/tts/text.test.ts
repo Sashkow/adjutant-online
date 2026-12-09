@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { BLIP_AFTER_SECONDS, MAX_CHARS, checkText, cardinal, digits, hasPath, joinWithGaps, normalisePeak, ordinal, prepareSpeech, speakNumbers, year, setWordList, speakPaths, splitName, respell, splitParagraphs, splitSentences, tightenPauses, trimSilence, type PathContext } from './text';
+import { NEW_TERM, markNewTerms, splitAtNewTerms, BLIP_AFTER_SECONDS, MAX_CHARS, checkText, cardinal, digits, hasPath, joinWithGaps, normalisePeak, ordinal, prepareSpeech, speakNumbers, year, setWordList, speakPaths, splitName, respell, splitParagraphs, splitSentences, tightenPauses, trimSilence, type PathContext } from './text';
 
 describe('checkText', () => {
   it('rejects empty and whitespace-only text', () => {
@@ -155,4 +155,44 @@ describe('shared fixtures', () => {
 
 it('no digit is left in plain English', () => {
   expect(speakNumbers('Experiment 2273 progressing. Port 8080 is open. Build took 3.5s. Merged commit 2f02c3b. 3/5 passed.')).not.toMatch(/\d/);
+});
+
+describe('new-term markers', () => {
+  it('turns [new] into the marker and keeps the rest', () => {
+    expect(markNewTerms('Next comes [new] isoform switching.')).toBe(`Next comes ${NEW_TERM}isoform switching.`);
+  });
+
+  it('survives the speech preparation', () => {
+    expect(prepareSpeech(markNewTerms('Next comes [new] isoform switching.'))).toContain(`${NEW_TERM}isoform switching`);
+  });
+
+  it('puts the blip before a marked sentence and before a term inside one', () => {
+    const { sentences, startsParagraph } = splitParagraphs(markNewTerms('One plain line. [new] Isoform switching. Then we look at [new] splicing.\nNext paragraph.'));
+    const out = splitAtNewTerms(sentences, startsParagraph);
+    expect(out.sentences).toEqual(['One plain line.', 'Isoform switching.', 'Then we look at', 'splicing.', 'Next paragraph.']);
+    expect(out.blipBefore).toEqual([false, true, false, true, true]);
+    expect(out.leadBlip).toBe(false);
+  });
+
+  it('reports a marked first piece', () => {
+    const { sentences, startsParagraph } = splitParagraphs(markNewTerms('[new] Isoform switching.'));
+    expect(splitAtNewTerms(sentences, startsParagraph)).toEqual({ sentences: ['Isoform switching.'], blipBefore: [false], leadBlip: true, distinct: [false] });
+  });
+
+  it('sets a several-word term apart, to be spoken word by word', () => {
+    const prepared = prepareSpeech(markNewTerms('Imputation uses [new: nuclear norm minimization]. It fills gaps.'));
+    const { sentences, startsParagraph } = splitParagraphs(prepared);
+    const out = splitAtNewTerms(sentences, startsParagraph);
+    expect(out.sentences).toEqual(['Imputation uses', 'nuclear norm minimization', 'It fills gaps.']);
+    expect(out.blipBefore).toEqual([false, true, false]);
+    expect(out.distinct).toEqual([false, true, false]);
+  });
+
+  it('keeps the words after a term in the same sentence', () => {
+    const { sentences, startsParagraph } = splitParagraphs(markNewTerms('We use [new: nuclear norm minimization] for the gaps.'));
+    const out = splitAtNewTerms(sentences, startsParagraph);
+    expect(out.sentences).toEqual(['We use', 'nuclear norm minimization', 'for the gaps.']);
+    expect(out.distinct).toEqual([false, true, false]);
+    expect(out.blipBefore).toEqual([false, true, false]);
+  });
 });

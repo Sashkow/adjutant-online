@@ -35,7 +35,7 @@ A Monitor lasts thirty minutes at most. When it expires and voice mode was not s
 | `HANDED-OVER …` | Another session took the voice (a teleport, or `/adjutant-online` typed there). Stop the Monitor and leave voice mode. Say nothing and write nothing more than one line on screen. |
 | `ENDED …` | The listener stopped without being asked. Tell the user on screen, and offer to start it again. |
 
-Recognition makes mistakes. Read each phrase for what the user most likely meant in the context of the conversation ("get status" is "git status"). If a phrase makes no sense as a request, or is plainly not addressed to you (half a sentence, talk with someone else), say "Please repeat." and do nothing. Never act on a guess when the action changes something.
+Recognition makes mistakes. Read each phrase for what the user most likely meant in the context of the conversation ("get status" is "git status"). If a phrase is plainly addressed to someone else (the owner is on a phone call or talking with someone in the room), speak nothing: write one short line on screen for it and do nothing else. If a phrase is meant for you but makes no sense as a request (half a sentence, garbled words), say "Please repeat." and do nothing. Never act on a guess when the action changes something.
 
 A typed message is handled as usual, and its answer is also spoken while voice mode is on. A typed "stop" switches voice mode off (as `/adjutant-offline` does).
 
@@ -47,6 +47,8 @@ A typed message is handled as usual, and its answer is also spoken while voice m
 - A request that takes real work is narrated with short milestone lines: read `~/.claude/skills/spell/narrate.md` once and follow it.
 - **Language:** answer in the language of the phrase. For `[uk]`, read `~/.claude/skills/spell/ukrainian.md` once and speak Ukrainian; never translate the user's Ukrainian into English speech.
 - Do not repeat the user's phrase back, except in the confirmation below.
+- **Reading slowly, or paragraph by paragraph:** when the owner asks for either, read `~/.claude/skills/spell/slow.md` once and follow it. While a paragraph-by-paragraph reading waits after "Shall I continue?", his next phrase is an answer to it ("next", "again", "the first half", "read the rest"), not a new request.
+- **A false spoken line is corrected aloud at once.** If something you said aloud turns out to be false, say the correction (`narrate.sh --keep "Correction: …"`) before you retry or take any other step.
 - Between the steps of any task, check `voice.sh stop-requested`; exit status 0 means a stop was heard: halt as for the `STOP` event. (Events may reach you only between steps; this check is quicker.)
 
 ## Messages from other sessions
