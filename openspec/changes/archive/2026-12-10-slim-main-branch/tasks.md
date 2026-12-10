@@ -2,8 +2,8 @@
 
 - [x] 1.1 Make sure `main` holds the latest work (merge `readme-credits` if it is to be included), then create `full` from `main` and push it (`full` was pushed at `1a1a0f8` on 2026-11-23; `readme-credits` is an ancestor of it)
 - [x] 1.2 On `full`: change `.github/workflows/pages.yml` to trigger on pushes to `full`
-- [ ] 1.3 In the repository settings, check which branches the `github-pages` environment may deploy from, and allow `full` if needed
-- [ ] 1.4 Push to `full` and see one Pages deployment succeed and the page load
+- [x] 1.3 In the repository settings, check which branches the `github-pages` environment may deploy from, and allow `full` if needed (obsolete: `full` was merged back into `main` (3598d3f); Pages deploys from `main`)
+- [x] 1.4 Push to `full` and see one Pages deployment succeed and the page load (obsolete: Pages deploys from `main`, and a deployment from `main` succeeded)
 
 ## 2. Find what the speaker needs
 
@@ -49,8 +49,8 @@
 - [ ] 6.4 Install the built VS Code extension and run the voice test command
 - [x] 6.5 In the fresh clone, with a temporary `CLAUDE_CONFIG_DIR`: run `scripts/install-skills.sh`, check that three skills are installed with the clone's path and none of them mentions `/home/shivers`, then run it with `--remove`
 - [x] 6.6 Commit the slim version on `main` and push (`3396a1a`, pushed with `full` at `1a1a0f8` on 2026-11-23)
-- [ ] 6.7 Merge `main` into `full` with `git merge -s ours`; check that `full` lost no file; push
-- [ ] 6.8 On this machine, put the checkout on `full` and check that `/adjutant-online` and a spoken notification still work
+- [x] 6.7 Merge `main` into `full` with `git merge -s ours`; check that `full` lost no file; push (obsolete: `full` was merged into `main` instead (3598d3f))
+- [x] 6.8 On this machine, put the checkout on `full` and check that `/adjutant-online` and a spoken notification still work (obsolete: the checkout stays on `main`, which holds everything)
 - [x] 6.9 Put the new commit of `main` into the request to the manager, in place of `e719f57` (closed: the owner sent the request before this was done and dropped the task on 2026-11-25)
 
 ## 7. Open questions to close
