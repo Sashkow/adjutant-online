@@ -205,3 +205,53 @@ faster-whisper (small, int8, this machine) took synthetic English speech in one 
 Implemented in `scripts/voice-listen.py`: a phrase longer than 25 s is cut at a dip of 0.3 s or more (`should_cut`), each stretch is queued for recognition at once with 0.5 s of overlap, the language comes from the first stretch, and `join_stretches` removes words the overlap said twice. A stop word or "Adjutant offline" in a stretch is acted on at once; the fabricated-sentence filter and the drop rule work for each stretch; a restart of a mostly-computer-sound phrase sends a marker so earlier stretches belong to no request.
 
 Check with synthetic speech (94 s, five paragraphs, cuts at paragraph ends, not at real dips): one call took 19.3 s and gave 252 words; three stretches gave 251 words, word match 0.970. The differences were recognition variance ("sequins each" or "sequenced each of", "variance" or "variants") and one real loss at a cut ("the fifth" became "if"), because the emulated cut fell inside a word. With the first stretches recognised during speech, the wait after the last word fell from 19.3 s to 4.3 s. Real dips and the owner's voice still need the interactive checks (8.5, 9.5, 9.6).
+
+## Long requests with the owner, 2026-12-12 (task 8.5)
+
+Spoken by the owner into the microphone, the log read after each:
+
+| Request | Result |
+|---|---|
+| About 79 s of continuous speech | One request: three stretches of 25 s and a final 2.7 s, joined with no word lost or doubled; delivered 5.6 s after the last word |
+| A pause of about two seconds in the middle (end silence 2.5 s) | Split in two: a counted "two seconds" ran past 2.5 s |
+| A pause of about four seconds | Split in two, as intended |
+| A pause of about two seconds, after the change below | One request (17.9 s of sound), delivered 7.0 s after the last word |
+
+Chosen by the owner: `VOICE_END_SILENCE` 3.5 s (was 2.5), so a short thinking pause stays inside a request, at the cost of one second more before each answer. `VOICE_MAX_PHRASE` stays at 240 s.
+
+## Wait after the last word, with the owner, 2026-12-12 (task 9.5)
+
+End silence 3.5 s throughout. "Before" is the one-call measurement of 2026-11-25 (recognition after the phrase ended: 13.6 s for 57 s of speech, 19.4 s for 94 s), plus the end silence.
+
+| Request | Before (one call) | After (stretches) |
+|---|---|---|
+| About 32 s | about 8 s of recognition | 5.2 s after the last word (1.7 s recognition) |
+| About 57 s | 13.6 s + end silence | 5.2 s after the last word (1.7 s recognition) |
+| About 79 s (from the 8.5 check, end silence 2.5 s) | about 17 s + end silence | 5.6 s after the last word |
+| About 100 s | 19.4 s + end silence | skipped by the owner's decision: the shorter ones were judged sufficient |
+
+The wait no longer grows with the length of a request: only the last stretch is recognised after the owner stops.
+
+## The speaker's own voice during recognition, 2026-12-12 (task 9.6)
+
+- By ear: the owner talked while the Adjutant spoke a passage of seven lines and heard her voice as normal, with no breaks and no slowing. In that run the listener dropped the mixed stretch as computer sound before recognising it, so the overlap the owner heard was with the recognition of his clean speech just before it.
+- Measured, without sound (`say.js --no-play`), three lines of ordinary length each: rendering took 2.9–4.1 s on an idle machine and 4.5–5.4 s while faster-whisper (small, int8, 8 threads, the listener's settings) recognised 25-second stretches back to back. That is about one second more per line in the worst case. The listener recognises one stretch of about 4 s every 25 s, so a line overlaps it at most partly. A line is rendered whole before it plays, so the slowdown delays a line but cannot break it.
+- Recognition does not run at low priority: the listener sets no `nice` and uses `cpu_threads=8`; the risk note above assumed otherwise. Not changed, because the measured delay is small.
+
+## One voice between sessions, with the owner, 2026-12-12 (task 6.8, not passed)
+
+Three rounds; this session asked adjutant-online-38 and ari-gym-15 for a one-line report each time.
+
+- Round 1, voice mode on: passed. The owner heard each report once, from the asking session, with the sender named, and nothing from the two answering sessions.
+- Round 2, voice mode off: the owner answered "yes", but by the code below nothing should have been spoken; the answer is not trusted.
+- Round 3, the listener killed with `kill -9` and its pid file left: the owner heard nothing (repeated once with one session, still nothing).
+
+Cause: since peer-talk-silence, `announcesTurn(peer)` in `vscode-extension/hook.js` returns false for every turn whose `turnOrigin` is `peer`. A reply to this session's own question also arrives as such a turn, so outside voice mode the asking session's notifier is silent, the answering sessions are silent by rule, and `skills/spell/core.md` tells the asker not to add the line itself ("the notification of this session reports the reply"). The reply is spoken by no one. Tasks 6.3 and 6.4 (the notifier speaking for a peer turn outside voice mode) were superseded by that rule. Open: either the asking session speaks the report itself outside voice mode too, or the notifier tells a reply from a request.
+
+Decided by the owner the same day: the asking session speaks the report itself, also without voice mode (`skills/spell/core.md`, "A message from another session"); the notifier is not changed. 6.8 stays open until rounds 2 and 3 are run again with this rule.
+
+Rerun the same day under the new rule, the listener killed with its pid file left, voice mode off: this session spoke adjutant-online-38's reply itself and the owner heard it. He heard a long pause and the notification opening between "Receiving incoming transmission." and the report, because they were two calls (the second prepared only after the first, and opening with the default lead). The rule now puts the line, the sender and the report in one call with one double beep; the owner heard a sample and judged it right. Task 6.8 passed.
+
+## Archive, 2026-12-12
+
+Archived at the owner's word with 14 tasks open: groups 1-4 (the focus mark) were set aside to `focus-phrase-delivery`, and 7.8 (the week-long trial of the voice variants) is left to the owner. Two deltas were not kept in the main specs: `focus-phrase` (not built) and the task-narration change "A message from another session is announced with her line", which predates peer-talk-silence and would have undone it. The cross-session-speech requirements for speech without voice mode and for a stale marker were replaced by a change to peer-talk "The asker reports the exchange once" (task 6.8).

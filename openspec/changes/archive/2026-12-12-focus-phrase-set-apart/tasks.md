@@ -40,7 +40,7 @@
 - [x] 6.5 Sender names for speech ("adjutant-online-96" as "Adjutant online, ninety six"), by the naming rule of the notification source
 - [x] 6.6 `skills/adjutant-online`: on a message from another session, say "Receiving incoming transmission.", "From <sender>.", then the report; a question for the owner in it is spoken with the alert opening
 - [x] 6.7 `skills/spell/narrate.md` and `core.md`: the sender's name after the line; a session that answers a peer puts any question for the owner into its reply
-- [ ] 6.8 Test with three sessions: one in voice mode asks two for a report (each fact heard once, with the sender named); then the same without voice mode (each session names itself and the sender); then with the listener killed (no session stays silent)
+- [x] 6.8 Test with three sessions: one in voice mode asks two for a report (each fact heard once, with the sender named); then the same without voice mode (each session names itself and the sender); then with the listener killed (no session stays silent)
 
 ## 7. Voice variants for sessions (a trial; after group 6)
 
@@ -59,7 +59,7 @@
 - [x] 8.2 `scripts/voice-listen.py`: replace the fixed 30 by the setting `VOICE_MAX_PHRASE` (default 120 s); a phrase that the drop rule (`should_drop`) would drop as computer sound keeps the limit of 30 s
 - [x] 8.3 A request that reaches `VOICE_MAX_PHRASE` is delivered as far as it went and reported on screen as cut at that length; below the limit only the end silence ends a request
 - [x] 8.4 Tests in `scripts/voice_listen_test.py`: fifty seconds of speech is one phrase; a two-second pause does not split; a three-second pause splits; gated sound still ends at the short limit
-- [ ] 8.5 Interactive check with the owner, the log read after each: a sentence longer than 30 seconds without pauses; one with a pause of about two seconds; one with a pause over three seconds; record the three results and the chosen default in `design.md`
+- [x] 8.5 Interactive check with the owner, the log read after each: a sentence longer than 30 seconds without pauses; one with a pause of about two seconds; one with a pause over three seconds; record the three results and the chosen default in `design.md`
 - [x] 8.6 `skills/adjutant-online` and the listener's header comment: the new setting
 
 ## 9. Recognition starts while the owner speaks (separate; best after group 8)
@@ -68,8 +68,8 @@
 - [x] 9.2 Join the stretch texts in order when the phrase ends; remove words doubled by the overlap; one delivery, one language (taken from the first stretch)
 - [x] 9.3 Keep the stop word, the fabricated-sentence filter and the drop rule working for each stretch
 - [x] 9.4 Tests: a recorded request of ninety seconds gives the same text stretch-wise as in one call; no word lost or doubled at the joins
-- [ ] 9.5 Measure with the owner: the wait from the last word to the delivery, for requests of 20, 60 and 100 seconds, before and after
-- [ ] 9.6 Check that recognising during speech does not delay or distort the speaker's own voice
+- [x] 9.5 Measure with the owner: the wait from the last word to the delivery, for requests of 20, 60 and 100 seconds, before and after
+- [x] 9.6 Check that recognising during speech does not delay or distort the speaker's own voice
 
 ## 10. Records
 

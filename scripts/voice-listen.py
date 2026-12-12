@@ -14,7 +14,7 @@ one line per event on standard output:
 
 Why each phrase was kept or dropped goes to standard error. No audio is written to disk.
 Settings come from the environment, so they can be tried without editing this file:
-  VOICE_MODEL (small) VOICE_END_SILENCE (2.5 s) VOICE_TAIL (0.5 s) VOICE_MONITOR_LEVEL (30)
+  VOICE_MODEL (small) VOICE_END_SILENCE (3.5 s) VOICE_TAIL (0.5 s) VOICE_MONITOR_LEVEL (30)
   VOICE_MAX_PHRASE (120 s)  VOICE_MIN_LEVEL (350) VOICE_LOUD_FACTOR (1.8) VOICE_GATE (auto | on | off)
 """
 import difflib
@@ -168,7 +168,7 @@ def main():
     lock_file = os.path.join(cache, 'playing.lock')
 
     model_name = os.environ.get('VOICE_MODEL', 'small')
-    end_silence = float(os.environ.get('VOICE_END_SILENCE', '2.5'))
+    end_silence = float(os.environ.get('VOICE_END_SILENCE', '3.5'))
     tail = float(os.environ.get('VOICE_TAIL', '0.5'))
     max_phrase = float(os.environ.get('VOICE_MAX_PHRASE', '120'))
     monitor_level = float(os.environ.get('VOICE_MONITOR_LEVEL', '30'))
