@@ -166,6 +166,7 @@ def main():
     os.makedirs(voice, exist_ok=True)
     pid_file, busy_file, stop_file, armed_file = (os.path.join(voice, n) for n in ('listener.pid', 'busy', 'stop-requested', 'window-open'))
     lock_file = os.path.join(cache, 'playing.lock')
+    spoke_file = os.path.join(voice, 'last-speech')
 
     model_name = os.environ.get('VOICE_MODEL', 'small')
     end_silence = float(os.environ.get('VOICE_END_SILENCE', '3.5'))
@@ -348,7 +349,9 @@ def main():
     def set_busy(busy):
         try:
             if busy: open(busy_file, 'w').close()
-            else: os.unlink(busy_file)
+            else:
+                os.unlink(busy_file)
+                open(spoke_file, 'w').close()   # when the owner last stopped; speakers wait a moment after it
         except OSError:
             pass
 

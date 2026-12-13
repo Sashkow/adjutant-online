@@ -1,8 +1,8 @@
-import { mkdtempSync, utimesSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { REQUEST_MAX_AGE_MS, Turn } from './turn';
+import { BUSY_MAX_AGE_MS, OWNER_GRACE_MS, REQUEST_MAX_AGE_MS, Turn } from './turn';
 
 function speakers(dead: number[] = []) {
   const dir = mkdtempSync(join(tmpdir(), 'turn-'));
@@ -81,5 +81,45 @@ describe('Turn', () => {
     const old = new Date(Date.now() - REQUEST_MAX_AGE_MS - 1000);
     utimesSync(join(dir, 'priority', '2'), old, old);
     expect(reading.priorityWaiting()).toBe(false);
+  });
+});
+
+describe('Turn while the owner speaks', () => {
+  const setup = () => {
+    const { dir, speaker } = speakers();
+    const voice = join(dir, 'voice');
+    mkdirSync(voice, { recursive: true });
+    writeFileSync(join(voice, 'listener.pid'), '99');
+    return { voice, turn: speaker(1) };
+  };
+
+  it('refuses every speaker, urgent too, while the listener has a phrase open', () => {
+    const { voice, turn } = setup();
+    writeFileSync(join(voice, 'busy'), '');
+    expect(turn.ownerSpeaking()).toBe(true);
+    expect(turn.take(false)).toBe(false);
+    expect(turn.take(true)).toBe(false);
+    unlinkSync(join(voice, 'busy'));
+    expect(turn.take(false)).toBe(true);
+  });
+
+  it('waits a second after the phrase ends', () => {
+    const { voice, turn } = setup();
+    writeFileSync(join(voice, 'last-speech'), '');
+    const t = Date.now();
+    expect(turn.ownerSpeaking(t)).toBe(true);
+    expect(turn.ownerSpeaking(t + OWNER_GRACE_MS + 50)).toBe(false);
+  });
+
+  it('ignores a busy file left by a dead listener or an old one', () => {
+    const { dir, speaker } = speakers([99]);
+    const voice = join(dir, 'voice');
+    mkdirSync(voice, { recursive: true });
+    writeFileSync(join(voice, 'listener.pid'), '99');
+    writeFileSync(join(voice, 'busy'), '');
+    expect(speaker(1).ownerSpeaking()).toBe(false);
+    const live = setup();
+    writeFileSync(join(live.voice, 'busy'), '');
+    expect(live.turn.ownerSpeaking(Date.now() + BUSY_MAX_AGE_MS + 1000)).toBe(false);
   });
 });

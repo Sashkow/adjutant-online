@@ -11,6 +11,11 @@ import { join } from 'node:path';
 /** A priority request older than this is ignored: its owner is stuck. */
 export const REQUEST_MAX_AGE_MS = 120_000;
 
+/** The owner is speaking while the listener's busy file exists, and for this long after it goes. */
+export const OWNER_GRACE_MS = 1_000;
+/** A busy file older than this is a listener that died with it. */
+export const BUSY_MAX_AGE_MS = 300_000;
+
 const alive = (pid: number): boolean => {
   try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code !== 'ESRCH'; }
 };
@@ -19,10 +24,25 @@ export class Turn {
   private readonly lock: string;
   private readonly requests: string;
 
-  constructor(dir: string, private readonly pid = process.pid, private readonly isAlive: (pid: number) => boolean = alive) {
+  constructor(private readonly dir: string, private readonly pid = process.pid, private readonly isAlive: (pid: number) => boolean = alive) {
     this.lock = join(dir, 'playing.lock');
     this.requests = join(dir, 'priority');
     mkdirSync(this.requests, { recursive: true });
+  }
+
+  /**
+   * True while the owner is speaking: the listener has a phrase open or being recognised (voice/busy),
+   * or ended one less than OWNER_GRACE_MS ago (voice/last-speech). A busy file left by a dead listener,
+   * or older than BUSY_MAX_AGE_MS, is ignored.
+   */
+  ownerSpeaking(now = Date.now()): boolean {
+    const voice = join(this.dir, 'voice');
+    try {
+      const age = now - statSync(join(voice, 'busy')).mtimeMs;
+      const listener = Number(readFileSync(join(voice, 'listener.pid'), 'utf8').trim());
+      if (age <= BUSY_MAX_AGE_MS && this.isAlive(listener)) return true;
+    } catch { /* no busy file, or no listener */ }
+    try { return now - statSync(join(voice, 'last-speech')).mtimeMs < OWNER_GRACE_MS; } catch { return false; }
   }
 
   /** Ask ordinary speakers to make way. */
@@ -61,8 +81,9 @@ export class Turn {
     return undefined;
   }
 
-  /** True if this process took the lock. An ordinary speaker does not take it while a priority request waits. */
+  /** True if this process took the lock. An ordinary speaker does not take it while a priority request waits, and nobody does while the owner speaks. */
   take(priority: boolean): boolean {
+    if (this.ownerSpeaking()) return false; // nothing starts while the owner speaks, urgent or not
     if (!priority && this.priorityWaiting()) return false;
     try {
       writeFileSync(this.lock, `${this.pid}${priority ? ' priority' : ''}`, { flag: 'wx' });
