@@ -5,6 +5,8 @@
                                       then one line per named tab with no session: -, no-session, -, tab
   voice-teleport.py teleport TARGET   find the session TARGET names and ask the VS Code extension to type
                                       /adjutant-online into its terminal; prints one result line
+  voice-teleport.py sender FROM…      the spoken name of the sender(s) of a message, by address
+                                      (uds:…/<pid>.sock) or session name; always exits 0
   voice-teleport.py arrived           exit 0 if this session was just woken by a teleport, else 1
 
 The sessions come from Claude Code's own registry (~/.claude/sessions/<pid>.json). The extension
@@ -122,7 +124,8 @@ def load_terminals():
         try:
             with open(os.path.join(CACHE, name)) as f:
                 for t in json.load(f):
-                    out.append({'name': str(t.get('name', '')), 'shell': int(t.get('shellPid') or 0)})
+                    # A tab name may hold no-break spaces (the extension uses them so the name survives a reload).
+                    out.append({'name': str(t.get('name', '')).replace('\u00a0', ' '), 'shell': int(t.get('shellPid') or 0)})
         except (OSError, ValueError, TypeError, AttributeError):
             continue
     return out
@@ -202,6 +205,214 @@ def cmd_sessions():
     return 0
 
 
+# ---- The spoken sender (change announced-sender-name) -----------------------------------------------
+
+PROJECTS_FILE = os.environ.get('ADJUTANT_PROJECTS_FILE') or os.path.join(HOME, 'thoughtbubble', 'terran-command-center', 'projects.yaml')
+DEFAULT_TAB = DEFAULT_TAB_NAMES | {'-', 'claude', 'claude code', 'ksh', 'tcsh', 'cmd', 'node', 'python', 'python3', 'terminal'}
+# A tab name made only of these words says too little on its own: the project is put before it.
+GENERIC_WORDS = {'test', 'tests', 'fix', 'fixes', 'check', 'checks', 'apply', 'explore', 'new', 'tab', 'main', 'work',
+                 'task', 'tasks', 'run', 'debug', 'review', 'propose', 'archive', 'temp', 'misc', 'scratch', 'wip',
+                 'todo', 'dev', 'build', 'session', 'claude'}
+# Words of a topic that say nothing about what the session does.
+FILLER_WORDS = {'openspec', 'opsx', 'claude', 'session', 'sessions', 'task', 'tasks', 'mode', 'the', 'a', 'an'}
+ONES = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve',
+        'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen']
+TENS = ['', '', 'twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety']
+
+
+def number_words(n):
+    if n < 20:
+        return ONES[n]
+    if n < 100:
+        return TENS[n // 10] + (f' {ONES[n % 10]}' if n % 10 else '')
+    if n < 1000:
+        return f'{ONES[n // 100]} hundred' + (f' {number_words(n % 100)}' if n % 100 else '')
+    return ' '.join(ONES[int(d)] for d in str(n))
+
+
+def words(text):
+    """The words of a name, as a voice should say them: no punctuation."""
+    out, cur = [], ''
+    for ch in str(text):
+        if ch.isalnum():
+            cur += ch
+        elif cur:
+            out.append(cur)
+            cur = ''
+    return out + ([cur] if cur else [])
+
+
+def speakable(text, max_words=4):
+    return ' '.join(words(text)[:max_words])
+
+
+def load_projects(path=None):
+    """{folder: short spoken name} from projects.yaml; {} if the file is missing. Simple shape, no YAML library."""
+    out, folder = {}, None
+    try:
+        with open(path or PROJECTS_FILE, encoding='utf8') as f:
+            lines = f.read().splitlines()
+    except OSError:
+        return out
+    for line in lines:
+        bare = line.split('#', 1)[0].rstrip()
+        if not bare.strip():
+            continue
+        if not line[0].isspace() and bare.endswith(':'):
+            folder = bare[:-1].strip().strip('"\'')
+        elif folder and bare.strip().startswith('name:'):
+            name = bare.split(':', 1)[1].strip().strip('"\'')
+            if name:
+                out[folder] = name
+    return out
+
+
+def project_name(cwd, projects):
+    folder = os.path.basename(cwd.rstrip('/')) if cwd else ''
+    return projects.get(folder) or speakable(folder, 6)
+
+
+def is_default_tab(tab):
+    t = (tab or '').strip().lower()
+    return t in DEFAULT_TAB or t.startswith('task - ') or not words(t)
+
+
+def is_generic(tab):
+    ws = [w.lower() for w in words(tab)]
+    return bool(ws) and all(w in GENERIC_WORDS for w in ws)
+
+
+def similarity_key(text, drop_short=True):
+    ws = [w.lower() for w in words(text)]
+    ws = [w[:-1] if len(w) >= 4 and w.endswith('s') and not w.endswith('ss') else w for w in ws]
+    long_words = [w for w in ws if len(w) > 3] if drop_short else ws
+    return ' '.join(long_words or ws)
+
+
+def one_letter_apart(a, b):
+    if abs(len(a) - len(b)) > 1:
+        return False
+    if len(a) == len(b):
+        return sum(x != y for x, y in zip(a, b)) == 1
+    if len(a) > len(b):
+        a, b = b, a
+    return any(a == b[:i] + b[i + 1:] for i in range(len(b)))
+
+
+def similar(a, b, drop_short=True):
+    """Same or similar spoken names: plurals, an extra short word (unless drop_short is off), one letter."""
+    ka, kb = similarity_key(a, drop_short), similarity_key(b, drop_short)
+    if not ka or not kb:
+        return False
+    return ka == kb or (min(len(ka), len(kb)) >= 5 and one_letter_apart(ka, kb))
+
+
+def without_project(tab, cwd, project):
+    """The tab's words with the project's words (folder or short name) taken out; the tab itself if nothing is left."""
+    drop = {w.lower() for w in words(os.path.basename(cwd or '')) + words(project)}
+    kept = [w for w in words(tab) if w.lower() not in drop]
+    return ' '.join(kept[:4]) or speakable(tab)
+
+
+def auto_suffix(session):
+    """'six B' for an automatic name such as 'ari-anatomy-6b' (folder, dash, two characters); '' otherwise."""
+    name, folder = session.get('name', ''), os.path.basename(session.get('cwd', ''))
+    if not (folder and name.startswith(folder + '-') and len(name) == len(folder) + 3):
+        return ''
+    return ' '.join(number_words(int(c)) if c.isdigit() else c.upper() for c in name[-2:] if c.isalnum())
+
+
+def description(session, project, topic_text):
+    """A few plain words from the session's topic; '' if it has none worth saying."""
+    t = (topic_text or '').strip()
+    if not t or (auto_suffix(session) and norm(t) == norm(session.get('name', ''))):
+        return ''
+    drop = FILLER_WORDS | {w.lower() for w in words(os.path.basename(session.get('cwd', ''))) + words(project)}
+    kept = [w.lower() for w in words(t) if w.lower() not in drop]
+    return ' '.join(kept[:4])
+
+
+def spoken_names(sessions, terminals, projects, topics):
+    """{pid: spoken name} for every running session. topics: {pid: topic}."""
+    tabs = {term['shell']: term['name'] for term in terminals}
+    base, plain = {}, {}
+    for s in sessions:
+        tab, project = tabs.get(s['shell'], ''), project_name(s['cwd'], projects)
+        if is_default_tab(tab):
+            desc = description(s, project, topics.get(s['pid'], ''))
+            base[s['pid']] = f'{project}, {desc}' if desc else project
+        elif is_generic(tab):
+            base[s['pid']] = f"{project}, {without_project(tab, s['cwd'], project)}"
+        else:
+            base[s['pid']] = plain[s['pid']] = speakable(tab)
+    # A tab name is compared as said and without its project's words ("ari anatomy poles" is also "poles").
+    forms = {pid: {base[pid]} for pid in base}
+    for s in sessions:
+        if s['pid'] in plain:
+            forms[s['pid']].add(without_project(tabs.get(s['shell'], ''), s['cwd'], project_name(s['cwd'], projects)))
+    names = dict(base)
+    for pid in plain:
+        if any(other != pid and similar(a, b) for other in forms for a in forms[pid] for b in forms[other]):
+            s = next(x for x in sessions if x['pid'] == pid)
+            project = project_name(s['cwd'], projects)
+            names[pid] = f"{project}, {without_project(tabs.get(s['shell'], ''), s['cwd'], project)}"
+    # The project is already said here, so a short word after it is part of what tells the names apart.
+    alike = [s for s in sessions
+             if any(o != s['pid'] and similar(names[s['pid']], names[o], drop_short=False) for o in names)]
+    for s in alike:
+        if auto_suffix(s):
+            names[s['pid']] = f"{names[s['pid']]}, {auto_suffix(s)}"
+    return names
+
+
+def spoken_unknown(name):
+    """A name no running session has: made speakable, a number at the end in words ('Adjutant online, ninety six')."""
+    ws = words(name)
+    if len(ws) > 1 and ws[-1].isdigit():
+        base = ' '.join(ws[:-1][:6])
+        return f'{base[0].upper()}{base[1:]}, {number_words(int(ws[-1]))}'
+    return ' '.join(ws[:6])
+
+
+def find_sender(sender, sessions):
+    t = sender.strip()
+    if t.startswith('uds:') or t.endswith('.sock'):
+        stem = os.path.basename(t).split('.', 1)[0]
+        return next((s for s in sessions if str(s['pid']) == stem), None)
+    if t.isdigit():
+        return next((s for s in sessions if str(s['pid']) == t), None)
+    n = norm(t)
+    found = [s for s in sessions if n and (norm(s['name']) == n or s['id'] == t)]
+    return found[0] if len(found) == 1 else None
+
+
+def join_senders(names):
+    if len(names) == 1:
+        return names[0]
+    if len(names) == 2:
+        return f'{names[0]} and {names[1]}'
+    return f'{number_words(len(names))} sessions'
+
+
+def sender_line(senders, sessions, terminals, projects, topics):
+    names = spoken_names(sessions, terminals, projects, topics)
+    said = []
+    for sender in senders:
+        s = find_sender(sender, sessions)
+        said.append(names[s['pid']] if s else spoken_unknown(os.path.basename(sender).split('.sock')[0]))
+    return join_senders(said)
+
+
+def cmd_sender(senders):
+    sessions = load_sessions()
+    try:
+        topics = {s['pid']: topic(s['cwd'], s['id']) for s in sessions}
+        print(sender_line(senders, sessions, load_terminals(), load_projects(), topics))
+    except Exception:  # an announcement must never fail for want of a name
+        print(join_senders([spoken_unknown(x) for x in senders]))
+    return 0
+
+
 def cmd_teleport(target):
     sessions, terminals = load_sessions(), load_terminals()
     me = my_session(sessions)
@@ -277,6 +488,8 @@ def main(argv):
         return cmd_sessions()
     if len(argv) >= 3 and argv[1] == 'teleport':
         return cmd_teleport(' '.join(argv[2:]))
+    if len(argv) >= 3 and argv[1] == 'sender':
+        return cmd_sender(argv[2:])
     if len(argv) >= 2 and argv[1] == 'arrived':
         return cmd_arrived()
     print(__doc__.strip())

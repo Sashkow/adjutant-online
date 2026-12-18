@@ -219,13 +219,17 @@ const TELEPORT_MAX_AGE_MS = 10_000;
 /** The only text this extension ever types into a terminal. */
 const TELEPORT_COMMAND = '/adjutant-online';
 
+const NBSP = '\u00a0';
+/** A tab name as it is spoken and listed: no-break spaces read as spaces. */
+const spaced = (name) => name.split(NBSP).join(' ');
+
 /** Lists this window's terminals with their shell process ids, for voice-teleport.py. */
 async function reportTerminals() {
   const list = [];
   for (const t of vscode.window.terminals) {
     let shellPid;
     try { shellPid = await t.processId; } catch { shellPid = undefined; }
-    if (shellPid) list.push({ name: t.name, shellPid });
+    if (shellPid) list.push({ name: spaced(t.name), shellPid });
   }
   try {
     fs.mkdirSync(VOICE_DIR, { recursive: true });
@@ -280,6 +284,368 @@ function watchTeleport(context) {
   );
 }
 
+// ---- Open a session: start Claude Code in a new terminal tab (voice.sh open-session) ----
+
+const WINDOW_FILE = path.join(VOICE_DIR, `window-${process.pid}.json`);
+const OPEN_REQUEST = path.join(VOICE_DIR, 'open-request.json');
+const OPEN_RESULT = path.join(VOICE_DIR, 'open-result.json');
+/** A window that is not the most recently focused one for the folder waits this long before taking a request itself. */
+const OPEN_DEFER_MS = 1500;
+/** The modes `claude --permission-mode` accepts; anything else starts Claude Code with no flag. */
+const PERMISSION_MODES = new Set(['acceptEdits', 'auto', 'bypassPermissions', 'manual', 'dontAsk', 'plan']);
+let focusedAt = 0;
+
+const realFolder = (p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
+const myFolders = () => (vscode.workspace.workspaceFolders || []).filter((f) => f.uri.scheme === 'file').map((f) => realFolder(f.uri.fsPath));
+
+/** The workspace file this window was opened from (real path), or ''. */
+const myWorkspaceFile = () => {
+  const f = vscode.workspace.workspaceFile;
+  return f && f.scheme === 'file' ? realFolder(f.fsPath) : '';
+};
+
+/** True if this window is the one a request's `window` names: its workspace file, or its single folder. */
+function isWindow(target) {
+  if (typeof target !== 'string' || !target) return false;
+  const t = realFolder(target);
+  const file = myWorkspaceFile();
+  if (file) return file === t;
+  const folders = myFolders();
+  return folders.length === 1 && folders[0] === t;
+}
+
+/** Reports this window's folders, workspace file and when it last had focus, for voice-open-session.py and the other windows. */
+function reportWindow() {
+  try {
+    fs.mkdirSync(VOICE_DIR, { recursive: true });
+    fs.writeFileSync(`${WINDOW_FILE}.tmp`, JSON.stringify({ folders: myFolders(), workspaceFile: myWorkspaceFile(), focusedAt }));
+    fs.renameSync(`${WINDOW_FILE}.tmp`, WINDOW_FILE);
+  } catch (e) { log.appendLine(`open-session: could not report the window: ${e.message}`); }
+}
+
+const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
+
+/** True if another live window with this folder had focus more recently than this one. */
+function anotherWindowIsFirst(repo) {
+  let names = [];
+  try { names = fs.readdirSync(VOICE_DIR); } catch { return false; }
+  for (const name of names) {
+    const m = /^window-(\d+)\.json$/.exec(name);
+    if (!m || Number(m[1]) === process.pid || !alive(Number(m[1]))) continue;
+    try {
+      const w = JSON.parse(fs.readFileSync(path.join(VOICE_DIR, name), 'utf8'));
+      if ((w.folders || []).map(realFolder).includes(repo) && Number(w.focusedAt || 0) > focusedAt) return true;
+    } catch { /* being written */ }
+  }
+  return false;
+}
+
+function writeOpenResult(result) {
+  try {
+    fs.writeFileSync(`${OPEN_RESULT}.tmp`, JSON.stringify({ ...result, time: Date.now() / 1000 }));
+    fs.renameSync(`${OPEN_RESULT}.tmp`, OPEN_RESULT);
+  } catch (e) { log.appendLine(`open-session: could not write the result: ${e.message}`); }
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** The terminal of this window whose shell has that process id, or undefined. */
+async function terminalByShell(shellPid) {
+  for (const t of vscode.window.terminals) {
+    try { if ((await t.processId) === shellPid) return t; } catch { /* a closed terminal */ }
+  }
+  return undefined;
+}
+
+/** The editor group and index of a terminal shown as an editor tab, found by its being the group's active tab. */
+function editorTabOf(terminal) {
+  for (const group of vscode.window.tabGroups.all) {
+    const tab = group.activeTab;
+    if (tab && tab.input instanceof vscode.TabInputTerminal && tab.label === terminal.name) return { group, index: group.tabs.indexOf(tab) };
+  }
+  return undefined;
+}
+
+/**
+ * The terminal location for a request's placement: `after` (a shell pid) puts the tab in that terminal's editor
+ * group, directly after it (a new editor opens right of its group's active one); `group` "right" or "left" puts it
+ * in editor group two or one. Keyboard focus stays where it is. { location, placed } or {} for no placement.
+ */
+async function placementFor(request) {
+  const afterShell = Number(request.afterShell) || 0;
+  if (afterShell || request.after) {
+    const anchor = afterShell ? await terminalByShell(afterShell) : undefined;
+    if (anchor) {
+      anchor.show(true); // the anchor becomes its group's active editor, without focus
+      await new Promise((r) => setTimeout(r, 150));
+      const at = editorTabOf(anchor);
+      if (at) return { location: { viewColumn: at.group.viewColumn, preserveFocus: true }, placed: true, anchor: at };
+    }
+    return { location: { viewColumn: vscode.ViewColumn.One, preserveFocus: true }, placed: false };
+  }
+  if (request.group === 'right') return { location: { viewColumn: vscode.ViewColumn.Two, preserveFocus: true }, placed: true };
+  if (request.group === 'left') return { location: { viewColumn: vscode.ViewColumn.One, preserveFocus: true }, placed: true };
+  return {};
+}
+
+/**
+ * Takes an open request if it names this window (`window`), or else if its repository is one of this window's
+ * folders. Types only "claude", or "claude --resume <uuid>" for a moved session, with "--permission-mode <mode>" when
+ * the mode is one Claude Code accepts; the folder and tab name are terminal options.
+ */
+async function handleOpen() {
+  let request;
+  let age;
+  try {
+    age = Date.now() - fs.statSync(OPEN_REQUEST).mtimeMs;
+    request = JSON.parse(fs.readFileSync(OPEN_REQUEST, 'utf8'));
+  } catch { return; } // no request, or not complete yet
+  const validMs = Math.min(Number(request.validFor) || 10, 120) * 1000;
+  if (age > validMs || typeof request.repo !== 'string' || !request.id) return;
+  const repo = realFolder(request.repo);
+  if (request.window) {
+    if (!isWindow(request.window)) return; // only the named window takes it
+  } else {
+    if (!myFolders().includes(repo)) return;
+    if (age < OPEN_DEFER_MS && anotherWindowIsFirst(repo)) return; // the more recently focused window answers first
+  }
+  const mine = `${OPEN_REQUEST}.claimed-${process.pid}`;
+  try { fs.renameSync(OPEN_REQUEST, mine); fs.unlinkSync(mine); } catch { return; } // already taken
+  // Words are joined by no-break spaces: when VS Code reattaches a terminal after a reload it takes the saved name
+  // as a process title and cuts it at the first ordinary space ("tab triggers" became "tab"). Reported back with spaces.
+  const name = typeof request.tab === 'string' && request.tab.trim() ? request.tab.trim().slice(0, 60).replace(/\s+/g, NBSP) : 'claude';
+  if (request.resume !== undefined && !(typeof request.resume === 'string' && UUID.test(request.resume))) {
+    log.appendLine('open-session: refused a resume request whose session id is not a UUID');
+    writeOpenResult({ id: request.id, status: 'failed', reason: 'the session id is not a UUID' });
+    return;
+  }
+  let command = request.resume ? `claude --resume ${request.resume}` : 'claude';
+  if (PERMISSION_MODES.has(request.mode)) command += ` --permission-mode ${request.mode}`;
+  try {
+    const place = await placementFor(request);
+    const terminal = vscode.window.createTerminal({ name, cwd: repo, ...(place.location ? { location: place.location } : {}) });
+    if (!place.location) terminal.show();
+    terminal.sendText(command, true);
+    const shellPid = await terminal.processId;
+    if (place.anchor) await new Promise((r) => setTimeout(r, 150));
+    if (place.anchor) {
+      const now = editorTabOf(terminal);
+      if (!now || now.group !== place.anchor.group || now.index !== place.anchor.index + 1) {
+        log.appendLine(`open-session: the new tab did not land directly after its anchor (${now ? now.index : '?'} vs ${place.anchor.index + 1})`);
+      }
+    }
+    log.appendLine(`open-session: started "${command}" in a new tab "${name}" (shell ${shellPid}) in ${repo}`);
+    writeOpenResult({ id: request.id, status: 'started', shellPid: shellPid || 0, placed: place.placed !== false });
+  } catch (e) {
+    log.appendLine(`open-session: could not start the terminal: ${e.message}`);
+    writeOpenResult({ id: request.id, status: 'failed', reason: `could not start the terminal: ${e.message}` });
+  }
+}
+
+function watchOpen(context) {
+  fs.mkdirSync(VOICE_DIR, { recursive: true });
+  if (vscode.window.state.focused) focusedAt = Date.now() / 1000;
+  reportWindow();
+  void handleOpen(); // a new window opened for a request finds it here
+  let watcher;
+  try {
+    watcher = fs.watch(VOICE_DIR, (_, name) => { if (name === path.basename(OPEN_REQUEST)) void handleOpen(); });
+  } catch { /* the timer below still answers */ }
+  const timer = setInterval(() => void handleOpen(), 1000);
+  context.subscriptions.push(
+    vscode.window.onDidChangeWindowState((s) => { if (s.focused) { focusedAt = Date.now() / 1000; reportWindow(); } }),
+    vscode.workspace.onDidChangeWorkspaceFolders(() => reportWindow()),
+    { dispose() { watcher?.close(); clearInterval(timer); try { fs.unlinkSync(WINDOW_FILE); } catch { /* gone */ } } },
+  );
+}
+
+// ---- Close or place a session's tab (voice.sh close-session, move-session) ----
+
+const TAB_REQUEST = path.join(VOICE_DIR, 'tab-request.json');
+const TAB_RESULT = path.join(VOICE_DIR, 'tab-result.json');
+const TAB_MAX_AGE_MS = 10_000;
+
+function writeTabResult(result) {
+  try {
+    fs.writeFileSync(`${TAB_RESULT}.tmp`, JSON.stringify({ ...result, time: Date.now() / 1000 }));
+    fs.renameSync(`${TAB_RESULT}.tmp`, TAB_RESULT);
+  } catch (e) { log.appendLine(`tabs: could not write the result: ${e.message}`); }
+}
+
+/**
+ * Moves a terminal of this window to the request's placement: into the editor area if it is in the panel, then to
+ * the right or left group, or directly after the anchor terminal. Focus is given back to the terminal that had it.
+ */
+async function placeTerminal(terminal, request) {
+  const before = vscode.window.activeTerminal;
+  terminal.show(false);
+  await new Promise((r) => setTimeout(r, 150));
+  if (!editorTabOf(terminal)) {
+    await vscode.commands.executeCommand('workbench.action.terminal.moveToEditor');
+    await new Promise((r) => setTimeout(r, 150));
+  }
+  let placed = true;
+  const afterShell = Number(request.afterShell) || 0;
+  if (afterShell || request.after) {
+    const anchor = afterShell ? await terminalByShell(afterShell) : undefined;
+    let at;
+    if (anchor) { anchor.show(true); await new Promise((r) => setTimeout(r, 150)); at = editorTabOf(anchor); }
+    terminal.show(false);
+    await new Promise((r) => setTimeout(r, 150));
+    if (at) {
+      const groupIndex = vscode.window.tabGroups.all.indexOf(at.group);
+      const here = editorTabOf(terminal);
+      if (here && here.group !== at.group) await vscode.commands.executeCommand('moveActiveEditor', { to: 'position', by: 'group', value: groupIndex + 1 });
+      await new Promise((r) => setTimeout(r, 150));
+      const anchorIndex = at.group.tabs.findIndex((t) => t.input instanceof vscode.TabInputTerminal && t.label === anchor.name);
+      await vscode.commands.executeCommand('moveActiveEditor', { to: 'position', by: 'tab', value: anchorIndex + 2 });
+    } else {
+      await vscode.commands.executeCommand('moveActiveEditor', { to: 'first', by: 'group' });
+      placed = false;
+    }
+  } else if (request.group === 'right') {
+    if (vscode.window.tabGroups.all.length < 2) await vscode.commands.executeCommand('workbench.action.moveEditorToRightGroup');
+    else await vscode.commands.executeCommand('moveActiveEditor', { to: 'position', by: 'group', value: 2 });
+  } else if (request.group === 'left') {
+    await vscode.commands.executeCommand('moveActiveEditor', { to: 'first', by: 'group' });
+  }
+  if (before && before !== terminal) before.show(false);
+  return placed;
+}
+
+/** Answers a close or place request for a terminal of this window. Types nothing into any terminal. */
+async function handleTab() {
+  let request;
+  try {
+    if (Date.now() - fs.statSync(TAB_REQUEST).mtimeMs > TAB_MAX_AGE_MS) return;
+    request = JSON.parse(fs.readFileSync(TAB_REQUEST, 'utf8'));
+  } catch { return; } // no request, or not complete yet
+  const shellPid = Number(request.shellPid);
+  if (!shellPid || !request.id || !['close', 'place'].includes(request.action)) return;
+  if (request.action === 'place' && !isWindow(request.window)) return;
+  const target = await terminalByShell(shellPid);
+  if (!target) return; // another window's terminal
+  const mine = `${TAB_REQUEST}.claimed-${process.pid}`;
+  try { fs.renameSync(TAB_REQUEST, mine); fs.unlinkSync(mine); } catch { return; } // already answered
+  try {
+    if (request.action === 'close') {
+      target.dispose();
+      log.appendLine(`tabs: closed "${target.name}" (shell ${shellPid})`);
+      writeTabResult({ id: request.id, status: 'closed' });
+    } else {
+      const placed = await placeTerminal(target, request);
+      log.appendLine(`tabs: placed "${target.name}" (shell ${shellPid})${placed ? '' : ', anchor not found'}`);
+      writeTabResult({ id: request.id, status: 'placed', placed });
+    }
+  } catch (e) {
+    log.appendLine(`tabs: ${request.action} failed: ${e.message}`);
+    writeTabResult({ id: request.id, status: 'failed', reason: e.message });
+  }
+}
+
+function watchTabs(context) {
+  let watcher;
+  try {
+    watcher = fs.watch(VOICE_DIR, (_, name) => { if (name === path.basename(TAB_REQUEST)) void handleTab(); });
+  } catch { /* the timer below still answers */ }
+  const timer = setInterval(() => void handleTab(), 1000);
+  context.subscriptions.push({ dispose() { watcher?.close(); clearInterval(timer); } });
+}
+
+// ---- The Explorer follows the active terminal's repository ----
+
+const SESSIONS_DIR = path.join(process.env.CLAUDE_CONFIG_DIR || path.join(require('node:os').homedir(), '.claude'), 'sessions');
+
+const parentPid = (pid) => {
+  try { return Number(fs.readFileSync(`/proc/${pid}/stat`, 'utf8').split(')').pop().trim().split(/\s+/)[1]) || 0; } catch { return 0; }
+};
+
+/** The Claude Code session whose process is a child of that shell: { cwd, name }, or undefined. */
+function sessionInShell(shellPid) {
+  let names = [];
+  try { names = fs.readdirSync(SESSIONS_DIR); } catch { return undefined; }
+  for (const n of names) {
+    if (!n.endsWith('.json')) continue;
+    try {
+      const s = JSON.parse(fs.readFileSync(path.join(SESSIONS_DIR, n), 'utf8'));
+      if (s.pid && alive(s.pid) && parentPid(s.pid) === shellPid) return { cwd: s.cwd || '', name: s.name || '' };
+    } catch { /* being written */ }
+  }
+  return undefined;
+}
+
+/** The workspace folder that holds the active terminal's working folder, and the session in it. */
+async function activeRepository() {
+  const t = vscode.window.activeTerminal;
+  if (!t) return undefined;
+  let shellPid;
+  try { shellPid = await t.processId; } catch { shellPid = 0; }
+  const session = shellPid ? sessionInShell(shellPid) : undefined;
+  let cwd = session?.cwd || t.shellIntegration?.cwd?.fsPath || '';
+  if (!cwd) { const c = t.creationOptions?.cwd; cwd = typeof c === 'string' ? c : c?.fsPath || ''; }
+  if (!cwd) return undefined;
+  cwd = realFolder(cwd);
+  const folder = (vscode.workspace.workspaceFolders || [])
+    .filter((f) => f.uri.scheme === 'file')
+    .map((f) => ({ f, real: realFolder(f.uri.fsPath) }))
+    .filter(({ real }) => cwd === real || cwd.startsWith(real + path.sep))
+    .sort((a, b) => b.real.length - a.real.length)[0]?.f;
+  return folder ? { folder, terminal: t, session } : undefined;
+}
+
+/** The "Session Tab" view in the Explorer: the active tab's repository and session. Its visibility tells the extension whether the Explorer is showing. */
+class SessionTabView {
+  constructor() { this.emitter = new vscode.EventEmitter(); this.onDidChangeTreeData = this.emitter.event; this.item = undefined; }
+  set(repo) {
+    this.item = repo ? { label: repo.folder.name, description: repo.session?.name || spaced(repo.terminal.name) } : undefined;
+    this.emitter.fire();
+  }
+  getTreeItem(e) { const i = new vscode.TreeItem(e.label); i.description = e.description; i.iconPath = new vscode.ThemeIcon('terminal'); return i; }
+  getChildren(e) { return e || !this.item ? [] : [this.item]; }
+}
+
+function watchExplorer(context) {
+  // A collapsed Session Tab view turns the follow off without a sign; say so once, the first time it does.
+  const hintOnce = () => {
+    if (context.globalState.get('explorerFollowHinted') || !config().get('explorerFollow') || (vscode.workspace.workspaceFolders || []).length < 2) return;
+    void context.globalState.update('explorerFollowHinted', true);
+    void vscode.window.showInformationMessage(
+      'Adjutant Voice: the Explorer follows the active terminal only while its "Session Tab" view is expanded and showing. Expand that view in the Explorer to turn the follow on.');
+  };
+  const provider = new SessionTabView();
+  const view = vscode.window.createTreeView('adjutantVoice.sessionTab', { treeDataProvider: provider });
+  let timer;
+  let busy = false;
+  const follow = (restoreFocus) => {
+    clearTimeout(timer);
+    timer = setTimeout(async () => {
+      const repo = await activeRepository();
+      provider.set(repo);
+      if (busy || !repo || !config().get('explorerFollow') || (vscode.workspace.workspaceFolders || []).length < 2) return;
+      if (!view.visible) { hintOnce(); return; } // the Explorer is hidden, shows another view, or the view is collapsed: open nothing
+      busy = true;
+      try {
+        // Collapse every root (the Explorer's own "Collapse Folders": no focus, no editor closed), then reveal and
+        // expand the active one. revealInExplorer focuses the Explorer; the terminal gets the focus back at once.
+        await vscode.commands.executeCommand('workbench.files.action.collapseExplorerFolders');
+        await vscode.commands.executeCommand('revealInExplorer', repo.folder.uri);
+        await vscode.commands.executeCommand('list.expand');
+        if (restoreFocus) repo.terminal.show(false);
+      } catch (e) {
+        log.appendLine(`explorer: could not reveal ${repo.folder.name}: ${e.message}`);
+      } finally { busy = false; }
+    }, 300);
+  };
+  context.subscriptions.push(
+    view,
+    vscode.window.onDidChangeActiveTerminal(() => follow(true)),
+    // Shown again by the owner: the Explorer has the focus already, so it keeps it.
+    view.onDidChangeVisibility((e) => { if (e.visible) follow(false); }),
+    { dispose() { clearTimeout(timer); } },
+  );
+  void activeRepository().then((r) => provider.set(r)); // no reveal at start: it would take the focus
+}
+
 async function offerHook(context) {
   if (!config().get('claude') || hook.installed() || context.globalState.get('hookOffered')) return;
   await context.globalState.update('hookOffered', true);
@@ -309,6 +675,9 @@ function activate(context) {
   watchTerminal(context);
   watchClaude(context);
   watchTeleport(context);
+  watchOpen(context);
+  watchTabs(context);
+  watchExplorer(context);
   void offerHook(context);
 }
 

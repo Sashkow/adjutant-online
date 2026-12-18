@@ -16,4 +16,8 @@ A notification takes the speaker from a reading in progress (the `spell` skill):
 
 The speech itself is generated on this machine by the project's command-line speaker (`dist-cli/say.js`). Claude Code announcements need a Stop hook in `~/.claude/settings.json`; the command "Adjutant Voice: Install Claude Code Hook" adds it and "Remove" takes it out. Settings are under "Adjutant Voice".
 
+The extension also carries out voice mode's session commands from `scripts/voice.sh`: it types `/adjutant-online` into another session's terminal (teleport), starts Claude Code in a new terminal tab (`open-session`; with `--window` only the window opened from that workspace file or folder takes it, and `--after` or `--group` places the tab in the editor area), closes a session's tab (`close-session`), and moves a session into another window by closing its tab and starting `claude --resume <id>` there (`move-session`). It types nothing else.
+
+In a window with several folders, switching to another terminal reveals and expands that terminal's repository in the Explorer and collapses every other folder. This happens only while the Explorer and its "Session Tab" view are showing, with the view expanded (a message says so once, the first time a collapsed view stops it); the Explorer is never opened, and the terminal gets the keyboard back at once. The setting "Explorer Follow" turns it off.
+
 Unofficial fan tool, not affiliated with the game's publisher.

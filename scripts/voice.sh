@@ -10,7 +10,13 @@
 #   voice.sh clear-stop        forget any stop heard so far
 #   voice.sh sessions          list the other Claude Code sessions (name, state, project, tab, topic)
 #   voice.sh teleport TARGET   move voice mode to the session TARGET names (see voice-teleport.py)
+#   voice.sh sender FROM…      the spoken name of a message's sender (by address or session name)
 #   voice.sh arrived           exit 0 if this session was just woken by a teleport
+#   voice.sh open-session REPO [TAB] [--wait S] [--window W] [--after SESSION | --group right]
+#                              open a new Claude Code session in REPO and print its name (see voice-open-session.py)
+#   voice.sh close-session SESSION                close that session's tab (see voice-session-tabs.py)
+#   voice.sh move-session SESSION --window W [--after SESSION | --group right]
+#                              bring that session into the window opened from W (see voice-session-tabs.py)
 # When start ends a listener that another session follows, that follow prints HANDED-OVER, not ENDED.
 # The listener's events are in voice/events.log, its reasons in voice/debug.log. Audio is never stored.
 here="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
@@ -84,6 +90,9 @@ case "$1" in
     if [ -e "$dir/stop-requested" ]; then rm -f "$dir/stop-requested"; echo "STOP heard"; exit 0; fi
     exit 1 ;;
   clear-stop) rm -f "$dir/stop-requested" ;;
-  sessions|teleport|arrived) exec python3 "$here/voice-teleport.py" "$@" ;;
-  *) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  sessions|teleport|sender|arrived) exec python3 "$here/voice-teleport.py" "$@" ;;
+  open-session) shift; exec python3 "$here/voice-open-session.py" "$@" ;;
+  close-session) shift; exec python3 "$here/voice-session-tabs.py" close "$@" ;;
+  move-session) shift; exec python3 "$here/voice-session-tabs.py" move "$@" ;;
+  *) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

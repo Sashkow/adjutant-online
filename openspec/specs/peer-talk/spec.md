@@ -4,7 +4,9 @@
 TBD - created by archiving change peer-talk-silence. Update Purpose after archive.
 ## Requirements
 ### Requirement: A peer-started turn is silent
-A turn is peer-started when the prompt that opened it came from another Claude Code session (the transcript records `turnOrigin: "peer"`, not a hand-back from the session's own helper agent). During a peer-started turn the session SHALL speak nothing: no announcement, no narration line, no spoken closing line. The VS Code extension SHALL NOT speak the task-end notification of a peer-started turn, whether or not voice mode is on. The session's written reply to the asking session is unaffected.
+A turn is peer-started when the prompt that opened it came from another Claude Code session (the transcript records `turnOrigin: "peer"`, not a hand-back from the session's own helper agent). During a peer-started turn the session SHALL speak nothing: no announcement, no narration line, no spoken closing line, except for a worker's report as below. The VS Code extension SHALL NOT speak the task-end notification of a peer-started turn, whether or not voice mode is on. The session's written reply to the asking session is unaffected.
+
+A worker's report is a message whose first line is `Report: concluded`, `Report: needs-owner` or `Report: archived`, sent by a session that this session earlier assigned work to. When a peer-started turn opens with a worker's report and this session holds the voice (its voice-mode listener is running), the session SHALL say "Message from <sender>." and the first sentence after the header as one line, with the sender as `voice.sh sender` names it; a `needs-owner` report SHALL be spoken with the alert opening. It SHALL speak nothing else for that turn. The notifier stays silent for the turn.
 
 #### Scenario: Another session asks this one
 - **WHEN** a session in `ari-radio-ocean` receives a question from a session in `gene`, works on it, and ends its turn
@@ -18,16 +20,32 @@ A turn is peer-started when the prompt that opened it came from another Claude C
 - **WHEN** after answering a peer, the owner gives the same session a task
 - **THEN** that turn is owner-started and speaks as usual
 
+#### Scenario: Worker concludes while the supervisor holds the voice
+- **WHEN** main holds the voice and its scv tab "hoop length" sends "Report: concluded" followed by "The hoop length output is fixed. …"
+- **THEN** main says "Message from hoop length. The hoop length output is fixed." and nothing more for that turn
+
+#### Scenario: Worker needs the owner
+- **WHEN** a worker's report is `Report: needs-owner` and its supervisor holds the voice
+- **THEN** the supervisor speaks it with the alert opening ("Priority alert! Message from <sender>. …")
+
+#### Scenario: Supervisor without the voice
+- **WHEN** a worker's report reaches a comm tab while main holds the voice
+- **THEN** the comm tab speaks nothing
+
+#### Scenario: Header from a stranger
+- **WHEN** a session this session never assigned work to sends a message starting with `Report: concluded`
+- **THEN** nothing is spoken
+
 ### Requirement: The asker reports the exchange once
-The session that sent a message to another session SHALL report the exchange aloud once, when the reply arrives, with "Receiving incoming transmission.", then "From <sender>.", then the report. The asking session SHALL speak the report itself, whether or not voice mode is on and whether or not a listener is running, because the notifier stays silent for the turn in which the reply arrives. Outside voice mode and outside a narrated task, the line, the sender and the report SHALL be spoken in one call to the speaker with one double beep before it.
+The session that sent a message to another session SHALL report the exchange aloud once, when the reply arrives, opening with "Message from <sender>." in one line with the first sentence of the report, then the rest of the report. The sender SHALL be named as the capability `cross-session-speech` says. The asking session SHALL speak the report itself, whether or not voice mode is on and whether or not a listener is running, because the notifier stays silent for the turn in which the reply arrives. Outside voice mode and outside a narrated task, the announcement and the report SHALL be spoken in one call to the speaker with one double beep before it.
 
 #### Scenario: Reply arrives
-- **WHEN** the gene session receives the radio session's reply to its question
-- **THEN** it says "Receiving incoming transmission.", "From ari radio ocean, thirty seven.", then the report
+- **WHEN** the gene session receives the reply to its question from the session in `ari-radio-ocean`, in a tab named "antenna"
+- **THEN** it says "Message from antenna." and the report, with no pause between them
 
 #### Scenario: Reply arrives without voice mode
 - **WHEN** no session is in voice mode, or the listener ended without being switched off, and a reply reaches the session that asked
-- **THEN** that session speaks one double beep, then "Receiving incoming transmission. From <sender>." and the report, with no pause and no second opening sound
+- **THEN** that session speaks one double beep, then "Message from <sender>." and the report, with no pause and no second opening sound
 - **AND** the session that answered speaks nothing
 
 ### Requirement: A chain is passed back and retold by the first asker

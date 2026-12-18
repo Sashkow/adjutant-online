@@ -164,13 +164,9 @@ describe('the topic of a Claude Code session', async () => {
 });
 
 describe('messages between sessions', () => {
-  it('says a session name aloud', () => {
-    expect(messages.spokenSender('adjutant-online-96')).toBe('Adjutant online, ninety six');
-    expect(messages.spokenSender('the-diplomat')).toBe('the diplomat');
-  });
-  it('names itself and the sender', () => {
-    expect(messages.announce('Done.', { source: 'Adjutant online', peer: 'the-diplomat-2' }))
-      .toBe('Message from Adjutant online. Receiving incoming transmission from The diplomat, two. Done.');
+  it('has no opening of its own for a message from another session (the asking session names the sender)', () => {
+    expect(messages.announce('Done.', { source: 'Adjutant online', peer: 'the-diplomat-2' })).toBe('Message from Adjutant online. Done.');
+    expect(messages.spokenSender).toBeUndefined();
   });
 });
 

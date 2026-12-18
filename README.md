@@ -109,7 +109,7 @@ python3 -m venv .venv
 
 A request may be as long as `VOICE_MAX_PHRASE` seconds (120 by default). Only the pause at its end, `VOICE_END_SILENCE` (3.5 seconds), ends it earlier. A phrase that is mostly computer sound still ends at 30 seconds. A request longer than the limit is delivered as far as it went, and a `CUT` line says so. A long request is recognised in stretches of about 25 seconds while it is spoken, so the answer comes soon after the last word.
 
-When several Claude Code sessions talk to each other, only the session that asked speaks: when the reply arrives it says "Receiving incoming transmission.", "From" and the sender's name, then the report, with or without voice mode. The session that answered, and the notifier for that turn, stay silent. A session that speaks about a message from another session may have a slightly different voice (`--variant a|b|c|d`; setting `adjutantVoice.variants`), so the speakers can be told apart.
+When several Claude Code sessions talk to each other, only the session that asked speaks: when the reply arrives it says "Message from" and the sender's name, then the report, with or without voice mode. The session that answered, and the notifier for that turn, stay silent. A session that speaks about a message from another session may have a slightly different voice (`--variant a|b|c|d`; setting `adjutantVoice.variants`), so the speakers can be told apart.
 
 Spoken reviews and reports can use sentence frames taken from the Adjutant's own lines; they are listed with their sources in `skills/clear-speech/references/adjutant-style.md`.
 
@@ -222,6 +222,7 @@ Speakers take turns through a lock file, so two voices never overlap. A notifica
 - `vscode-extension/` the notifications
 - `skills/` the Claude Code skills; `scripts/install-skills.sh` installs them
 - `scripts/voice-listen.py`, `scripts/voice.sh`, `scripts/voice-teleport.py` voice mode's listener, its helper and the teleport between sessions
+- `scripts/voice-open-session.py`, `scripts/voice-session-tabs.py` open a Claude Code session in a repository (`voice.sh open-session`, with `--window`, `--after` or `--group right` to choose the window and the editor group), close a session's tab (`voice.sh close-session`) and move a session into another window (`voice.sh move-session`); the VS Code extension carries them out
 - `scripts/claude-voice-fx.sh`, `src/node/live.ts` the Claude Desktop effect
 - `openspec/` the specifications and the history of changes
 

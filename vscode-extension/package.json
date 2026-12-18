@@ -2,7 +2,7 @@
   "name": "adjutant-voice-notify",
   "displayName": "Adjutant Voice Notifications",
   "description": "Speaks one sentence in a synthetic command-computer voice when a task, a long terminal command or a Claude Code turn finishes. Unofficial fan tool.",
-  "version": "0.1.17",
+  "version": "0.1.22",
   "publisher": "local",
   "license": "MIT",
   "engines": { "vscode": "^1.93.0" },
@@ -15,6 +15,11 @@
       { "command": "adjutantVoice.installClaudeHook", "title": "Adjutant Voice: Install Claude Code Hook" },
       { "command": "adjutantVoice.removeClaudeHook", "title": "Adjutant Voice: Remove Claude Code Hook" }
     ],
+    "views": {
+      "explorer": [
+        { "id": "adjutantVoice.sessionTab", "name": "Session Tab", "visibility": "visible" }
+      ]
+    },
     "configuration": {
       "title": "Adjutant Voice",
       "properties": {
@@ -34,6 +39,7 @@
         "adjutantVoice.voiceLink": { "type": "string", "default": "", "description": "A link from the Adjutant Online page carrying voice settings. Empty uses the default voice." },
         "adjutantVoice.variants": { "type": "boolean", "default": true, "description": "Give each project a slightly different voice (pitch, voice size, doubling) so notifications can be told apart." },
         "adjutantVoice.cliPath": { "type": "string", "default": "", "description": "Path to the speaker program (dist-cli/say.js). Empty uses the path recorded when the extension was built." },
+        "adjutantVoice.explorerFollow": { "type": "boolean", "default": true, "description": "In a window with several folders, reveal and expand the active terminal's repository in the Explorer when the active terminal changes, and collapse every other folder. Acts only while the Explorer and its Session Tab view are showing (the view expanded)." },
         "adjutantVoice.nodePath": { "type": "string", "default": "node", "description": "The Node.js program used to run the speaker." }
       }
     }
