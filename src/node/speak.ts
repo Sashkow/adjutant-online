@@ -34,7 +34,7 @@ const SPOKEN_DIR = join(CACHE_DIR, 'spoken');
 /** Rendered phrases kept for reuse; notifications repeat themselves a lot. */
 const SPOKEN_KEEP = 200;
 /** Bump when the voice code changes in a way that should invalidate kept phrases. */
-const VOICE_VERSION = 24;  // 24: "slash" is respelled "slaash"; 23: the two nuclear lines are prepared with the game's melody
+const VOICE_VERSION = 31;  // 31: "Kyiv" and "Kiev" are said by the Ukrainian voice as "Ки́їв", stressed first; 24: "slash" is respelled "slaash"; 23: the two nuclear lines are prepared with the game's melody
 
 const sha256 = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
 

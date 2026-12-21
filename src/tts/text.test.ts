@@ -196,3 +196,11 @@ describe('new-term markers', () => {
     expect(out.blipBefore).toEqual([false, true, false]);
   });
 });
+
+describe('Kyiv', () => {
+  it('is said by the Ukrainian voice, stressed on the first syllable, whether written Kyiv or Kiev', () => {
+    expect(prepareSpeech('Kyiv and Kiev; KYIV, kyiv.')).toBe('Ки\u0301їв and Ки\u0301їв; Ки\u0301їв, Ки\u0301їв.');
+    expect(prepareSpeech('Kyivstar and Kievan Rus')).toBe('Kyivstar and Kievan Rus');
+    expect(respell('The Kyiv office')).toBe('The Kyiv office');
+  });
+});

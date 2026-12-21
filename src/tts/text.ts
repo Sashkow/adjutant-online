@@ -751,11 +751,21 @@ export function speakNumbers(text: string): string {
 }
 
 /**
+ * "Kyiv", and "Kiev" too, is said by the Ukrainian voice as "Ки́їв", stressed on the first syllable, never
+ * "kee-EV". The English voice ran every English spelling of it ("Kiyeev", "Kih-yeev", "Kihyeev") into one
+ * syllable; the owner chose the Ukrainian word by ear (2026-12-21). It is done before the text is split by
+ * language, so the word goes to the Ukrainian voice.
+ */
+export function speakKyiv(text: string): string {
+  return text.replace(/\bK(?:yiv|iev)\b/gi, 'Ки\u0301їв');
+}
+
+/**
  * The text as it is given to the voice: paths become phrases, then numbers become words. The limit
  * applies to what was typed; when the path phrases alone pass it, the larger place is left out.
  */
 export function prepareSpeech(text: string, context: PathContext = {}): string {
   let spoken = speakPaths(text, context);
   if (spoken.length > MAX_CHARS && !context.short) spoken = speakPaths(text, { ...context, short: true });
-  return speakNumbers(spoken);
+  return speakKyiv(speakNumbers(spoken));
 }
