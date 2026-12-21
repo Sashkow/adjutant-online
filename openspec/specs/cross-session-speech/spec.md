@@ -27,12 +27,16 @@ In voice mode, the session SHALL open its report of a message received from anot
 - **THEN** the owner hears one report that opens with "I'm picking up a high number of transmissions from", both senders, and then what each said
 
 ### Requirement: A question for the owner is never lost to silence
-A session whose notification is withheld SHALL pass on any question that only the owner can answer to the session in voice mode, which SHALL speak it with the alert opening.
+A session whose notification is withheld SHALL pass on any question that only the owner can answer to the session in voice mode, which SHALL speak it as an urgent line (`say.js --priority --alert`) with no alert words of its own: "Priority alert!" is heard only if it cuts into a reading in progress.
 
 #### Scenario: A silent session needs a decision
 - **WHEN** a session answers the voice session and its turn ends with a question for the owner
 - **THEN** the question is part of its reply
-- **AND** the session in voice mode speaks it, opened as a priority alert from that session
+- **AND** the session in voice mode speaks it as an urgent line from that session
+
+#### Scenario: The question arrives during a reading
+- **WHEN** the session in voice mode speaks such a question while a spell reading is in progress
+- **THEN** the reading is cut and the question opens with "Priority alert!"
 
 ### Requirement: The sender is named by its tab
 The spoken name of a sending session SHALL be the name of its terminal tab made speakable, at most its first four words, when the tab's name is not a default name ("claude", a shell's name, "-", a "Task - …" name or empty). No other hint SHALL be kept for a session, and the session's topic SHALL be used only for a tab with a default name. The naming SHALL apply to every sender announced between sessions. Finding the name SHALL NOT involve a model call or stored state.

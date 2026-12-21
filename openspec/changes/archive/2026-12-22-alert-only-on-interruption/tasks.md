@@ -21,5 +21,5 @@
 - [x] 4.1 `npm test` and the extension tests
 - [x] 4.2 Rebuild (`npm run build:vscode`, which includes `build:cli`; `scripts/build-phone-project.sh`), run `scripts/install-skills.sh`
 - [x] 4.3 Silent check with a stub speaker: with no reading, `say.js --priority --alert` speaks the line without the words; with a reading held, it opens with "Priority alert!"; Ukrainian with "Увага!"
-- [ ] 4.4 Install `adjutant-voice-notify.vsix` into VS Code and reload the window (the installed 0.1.24 copy still opens failures with "Priority alert from"); re-upload `phone/dist/clear-speech-card.md` and `ukrainian.md` to the phone Project
-- [ ] 4.5 Owner listens: a failure notification with nothing reading, and one during a spell reading
+- [ ] 4.4 (extension installed 2026-12-22; phone files still to upload) Install `adjutant-voice-notify.vsix` into VS Code and reload the window (the installed 0.1.24 copy still opens failures with "Priority alert from"); re-upload `phone/dist/clear-speech-card.md` and `ukrainian.md` to the phone Project
+- [x] 4.5 Owner listens: a failure notification with nothing reading, and one during a spell reading

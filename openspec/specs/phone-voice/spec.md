@@ -26,7 +26,7 @@ When a message starts with the word `spell`, the text after it SHALL be made spe
 
 #### Scenario: Spell a given sentence
 - **WHEN** the owner sends `spell Task lint failed with exit code 9.`
-- **THEN** the spoken text is the card's rewording ("Priority alert! Code check task failed. Exit code number nine.") and the reply shows that wording
+- **THEN** the spoken text is the card's rewording ("Code check task failed. Exit code number nine.") and the reply shows that wording
 
 #### Scenario: Spell the last reply
 - **WHEN** the owner sends `spell` alone after an answer of three paragraphs
