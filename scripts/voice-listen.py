@@ -15,7 +15,7 @@ one line per event on standard output:
 Why each phrase was kept or dropped goes to standard error. No audio is written to disk.
 Settings come from the environment, so they can be tried without editing this file:
   VOICE_MODEL (small) VOICE_END_SILENCE (3.5 s) VOICE_TAIL (0.5 s) VOICE_MONITOR_LEVEL (30)
-  VOICE_MAX_PHRASE (120 s)  VOICE_MIN_LEVEL (350) VOICE_LOUD_FACTOR (1.8) VOICE_GATE (auto | on | off)
+  VOICE_MAX_PHRASE (240 s)  VOICE_MIN_LEVEL (350) VOICE_LOUD_FACTOR (1.8) VOICE_GATE (auto | on | off)
 """
 import difflib
 import os
@@ -45,6 +45,15 @@ def normalise(text):
     """Lower case, no punctuation, single spaces. Apostrophes inside words go too."""
     text = re.sub(r"[’'`ʼ]", '', text.lower())
     return ' '.join(re.sub(r'[^\w\s]', ' ', text, flags=re.UNICODE).split())
+
+
+LOUD_END_SECONDS = 2.0
+
+
+def loud_ended(loud_since, last_loud, now):
+    """True if computer sound that began at loud_since has been quiet for LOUD_END_SECONDS. Judged from the
+    microphone's clock, so it ends even if the output monitor stops delivering frames once the sound stops."""
+    return loud_since is not None and now - last_loud > LOUD_END_SECONDS
 
 
 def should_drop(gated_seconds, total_seconds):
@@ -171,7 +180,7 @@ def main():
     model_name = os.environ.get('VOICE_MODEL', 'small')
     end_silence = float(os.environ.get('VOICE_END_SILENCE', '3.5'))
     tail = float(os.environ.get('VOICE_TAIL', '0.5'))
-    max_phrase = float(os.environ.get('VOICE_MAX_PHRASE', '120'))
+    max_phrase = float(os.environ.get('VOICE_MAX_PHRASE', '240'))
     monitor_level = float(os.environ.get('VOICE_MONITOR_LEVEL', '30'))
     min_level = float(os.environ.get('VOICE_MIN_LEVEL', '350'))
     gate_mode = os.environ.get('VOICE_GATE', 'auto')
@@ -221,7 +230,7 @@ def main():
                     state['monitor_peak'] = max(state['monitor_peak'], level)
                     if state['loud_since'] is None:
                         state['loud_since'] = now
-                elif state['loud_since'] is not None and now - state['last_loud'] > 2.0:
+                elif loud_ended(state['loud_since'], state['last_loud'], now):
                     state['loud_since'] = None
             process.kill()
             time.sleep(1)
@@ -372,7 +381,7 @@ def main():
             gated = (not state['private']) and (speaking or now - state['last_loud'] < tail)
 
             # Long sound from another program: say so once, on screen. The Adjutant's own speech does not count.
-            if speaking:
+            if speaking or loud_ended(state['loud_since'], state['last_loud'], now):
                 state['loud_since'] = None
             other = (not state['private']) and not speaking and state['loud_since'] is not None
             if other and not paused and now - state['loud_since'] >= 10:

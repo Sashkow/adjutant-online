@@ -26,7 +26,7 @@ Run the departure and the move in **one** command, so a stop said over the depar
 
 ```bash
 narrate.sh --start; narrate.sh --keep "Teleportation field activated."
-for _ in $(seq 100); do [ -e ~/.cache/adjutant-voice/playing.lock ] || [ -n "$(ls ~/.cache/adjutant-voice/narration/pids 2>/dev/null)" ] || break; sleep 0.1; done
+for _ in $(seq 100); do [ -e ~/.cache/adjutant-voice/playing.lock ] || [ -n "$(ls ~/.cache/adjutant-voice/narration/pids ~/.cache/adjutant-voice/narration/*/pids 2>/dev/null)" ] || break; sleep 0.1; done
 voice.sh stop-requested && { echo STOPPED; exit 0; }
 for t in "<name 1>" "<name 2>"; do r=$(voice.sh teleport "$t"); echo "$r"; case "$r" in no-match*) ;; *) break;; esac; done
 ```

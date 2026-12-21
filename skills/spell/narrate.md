@@ -11,10 +11,11 @@ The listener is not watching the screen. Short spoken lines tell them what is ha
 ```bash
 ~/.claude/skills/spell/scripts/narrate.sh --start                 # once, before the first line
 ~/.claude/skills/spell/scripts/narrate.sh "Test sequence initiated."
-~/.claude/skills/spell/scripts/narrate.sh --keep "Priority alert! Two tests failed."
+~/.claude/skills/spell/scripts/narrate.sh --keep "Two tests failed."
 ```
 
 - Send the line in the same step as the action it describes (the same batch of tool calls), so narration costs no extra turn.
+- When a message relay runs (`~/.cache/adjutant-voice/relay.sock` exists), every line is tagged for it: a plain line is `progress` (held silently if the owner is attending to another project), a `--keep` line is `answer`; add `--kind alert` to a problem or question that must reach the owner from any project, and `--task KEY` (one short word for the task) so the relay can tell tasks apart. Nothing else changes.
 - A plain line that has waited more than 15 seconds for the speaker is dropped, because the work has moved on. Use `--keep` for a line that must be heard: a problem, a refusal, a question, a warning, the closing line.
 - A line that reports a result is sent only after you have seen the result. Never put a result line in the same command as the step it reports ("run the tests, then say that all pass"): if the outcome differs, she has said something false. Lines that announce a start ("Test sequence initiated.") may go in the same command. If a wrong line was spoken, correct it at once with `--keep "Correction: …"`, before any retry or other step (the owner's rule, 2026-12-10: a release was announced as published when the request had failed).
 - Only the main agent narrates. Do not ask subagents to speak.
@@ -41,22 +42,22 @@ As a guide: no more than two lines in one step (a third would wait ten seconds o
 | A search or a look-up gave a result | "I have found …" and the finding in a few words |
 | The place in the code was found | "… located in the file called …" |
 | A change, a build or a test run starts | "… initiated." ("Test sequence initiated.") |
-| A step finished well | "… complete." ("Build complete.") |
+| A step finished well | "… complete." with the real thing named ("Build complete."); never "Research complete." or "Upgrade complete." unless a report or a code change was delivered |
 | A guess was confirmed | "It appears that …" |
-| Something is missing | "Not enough …" or "Additional … required." |
+| Something is missing | "Not enough …" or "Additional … required." with the real thing named ("Not enough disk space."); never the twelve fixed lines for another meaning |
 | Access was refused, or granted | "Access denied." / "Access accepted." |
 | A thing could not be found | "I cannot find …" |
 | Something is removed on purpose | "Removing …" |
 | A step was interrupted | "… interrupted." |
 | A helper agent was sent out, and reported back | "A helper has started." / "The helper has reported." |
 | A long wait begins | "… is running. Stand by." |
-| Failure | "Priority alert! … failed." with the number that matters |
+| Failure | "… failed." with the number that matters (never "Priority alert!": the speaker adds it only when an urgent line cuts into a reading) |
 | A warning before a risky step | "Be advised: …" |
 | A decision is needed | the question in plain words, nothing after it |
 | Something is prepared and waits for the go-ahead | "The [thing] is prepared and may be initiated at your convenience." |
 | The task is done | "This concludes the task." |
 
-**The end.** Send the last line with `--keep`. When the task is done: "This concludes the task." When the task stops at a question: the question itself in plain words, and nothing after it. When the task stops because an action is prepared and waits for the go-ahead (a commit staged, a migration written, a release built; not started, only the go-ahead missing): "The [thing] is prepared and may be initiated at your convenience." It is exempt from the eight-word guide, keep the subject to a few words, and it stands in for the question unless the choice would still be unclear (for example two ways to proceed), in which case the question follows. It is never used for a choice, missing information, finished work or a destructive action: those keep the question, and a destructive one keeps "Be advised: …" first. "Awaiting orders." is not used. Narration goes on after the user answers, until the task ends. The narration keeps the turn's own notification silent, so the closing line is the only announcement. In your written reply, give the result as usual; do not list the spoken lines.
+**The end.** Send the last line with `--keep --kind conclusion` (the tag lets the message relay, when one runs, speak it from any project; without a relay it changes nothing). When the task is done: "This concludes the task." When the task stops at a question: the question itself in plain words, and nothing after it. When the task stops because an action is prepared and waits for the go-ahead (a commit staged, a migration written, a release built; not started, only the go-ahead missing): "The [thing] is prepared and may be initiated at your convenience." It is exempt from the eight-word guide, keep the subject to a few words, and it stands in for the question unless the choice would still be unclear (for example two ways to proceed), in which case the question follows. It is never used for a choice, missing information, finished work or a destructive action: those keep the question, and a destructive one keeps "Be advised: …" first. "Awaiting orders." is not used. Narration goes on after the user answers, until the task ends. The narration keeps the turn's own notification silent, so the closing line is the only announcement. In your written reply, give the result as usual; do not list the spoken lines.
 
 **Countdowns.** Only when the remaining time is really known: from a timer you set, a stated duration, or a run of the same command that you timed earlier in this session. Never guess. Call it once when the wait begins, and cancel it if the wait ends early:
 
@@ -71,13 +72,13 @@ The marks are ten, five and one minute; those already past are skipped. The scri
 
 | Situation | Her line to look for |
 |---|---|
-| Task accepted | her line for an incoming transmission (for a reply from another session to this session's question: "Receiving incoming transmission." and then "From <sender>."; a request from another session is not narrated at all) |
+| Task accepted | her line for an incoming transmission (for a reply from another session to this session's question: "Message from <sender>." in one line with the first sentence of the report; a request from another session is not narrated at all) |
 | Reading the project | her line about cameras being switched on |
 | A web search gave a result | begin with "I'm picking up" and say what was found; her "here's something" where a single result stands out |
 | A place was found | her "… located in sector …" pattern, with the real place |
-| A step finished well | her alerts for research, an upgrade or an add-on being complete |
+| A step finished well | her alerts for a building being complete; "Add-on complete." is for a comm tab opened and never for a finished step; "Research complete." and "Upgrade complete." only for a delivered report or a finished code change |
 | A guess was confirmed | her line about intelligence being correct |
-| Something is missing | her alerts for not enough of a resource, or more supply being required |
+| Something is missing | her alerts for not enough of a resource, with the real thing named; the lines for minerals, Vespene gas, energy, heat and supply depots keep their one meaning (see the style guide) |
 | Access refused, or granted | her lines for an access code being denied or accepted |
 | A thing could not be found | her line about something that no longer registers on her sensors |
 | Something is removed on purpose | her self-destruct line |
@@ -95,6 +96,6 @@ The limits of fanservice mode hold here too: a quote never flips an outcome, a q
   - Never for anything that can be undone (a commit, a build, a test run, a deploy to a test server), and never in place of the confirmation.
 
 
-**A task written in Ukrainian** is narrated in Ukrainian: the language of the narration follows the language of the task text. Read `ukrainian.md` beside this file, and use the fixed phrases from its table where they fit ("Увага, халепа: … не вдалося.", "За моїми даними, …"); for other situations, including the closing line and the line for a prepared action, there is no fixed phrase: say it plainly in her manner, with "ти" and the feminine. For a countdown give the event in the genitive: `--countdown 400 "кінця збірки"` speaks "До кінця збірки ще п'ять хвилин." Game lines are English only: with a Ukrainian task the word `fanservice` has no effect, and your one-line message says so.
+**A task written in Ukrainian** is narrated in Ukrainian: the language of the narration follows the language of the task text. Read `ukrainian.md` beside this file, and use the fixed phrases from its table where they fit ("Халепа: … не вдалося.", "За моїми даними, …"); for other situations, including the closing line and the line for a prepared action, there is no fixed phrase: say it plainly in her manner, with "ти" and the feminine. For a countdown give the event in the genitive: `--countdown 400 "кінця збірки"` speaks "До кінця збірки ще п'ять хвилин." Game lines are English only: with a Ukrainian task the word `fanservice` has no effect, and your one-line message says so.
 
 **To stop the narration** (the user says "stop", "quiet" or "enough"): `~/.claude/skills/spell/scripts/narrate.sh --stop`. It ends the line being spoken, the queue and any countdown; the task itself goes on. `/respell` repeats all lines of the latest narrated task.

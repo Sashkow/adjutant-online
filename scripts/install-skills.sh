@@ -2,7 +2,7 @@
 # Installs the Claude Code skills kept in skills/ of this checkout, or removes them.
 #   install-skills.sh            copy every skill in skills/ into Claude Code's skills folder, with the
 #                                path of this checkout written in place of {{ADJUTANT_ROOT}}, and add
-#                                the /respell hook to Claude Code's settings if it is not there
+#                                the /respell hook and the focus hook to Claude Code's settings if they are not there
 #   install-skills.sh --remove   delete those skills and take the hook out again
 # The skills folder is $CLAUDE_CONFIG_DIR/skills, or ~/.claude/skills. An installed skill that differs
 # from what would be written is first kept in skills-replaced/, beside the skills folder, with the
@@ -16,7 +16,8 @@ dest="$config/skills"
 kept="$config/skills-replaced"
 settings="$config/settings.json"
 hook_mark='skills/respell/scripts/respell-hook.sh'
-if [ "$config" = "$HOME/.claude" ]; then hook_command="\$HOME/.claude/$hook_mark"; else hook_command="$config/$hook_mark"; fi
+focus_mark='skills/adjutant-online/scripts/focus-hook.sh'
+hook_cmd() { if [ "$config" = "$HOME/.claude" ]; then printf '%s' "\$HOME/.claude/$1"; else printf '%s' "$config/$1"; fi; }
 stamp="$(date +%Y-%m-%d-%H%M%S)"
 
 mode=install
@@ -49,12 +50,12 @@ keep_old() {  # keep_old <name>: move the installed skill aside
   echo "  the installed copy differed and is kept in $kept/$1-$stamp"
 }
 
-# Adds or removes the /respell hook. Prints one line saying what happened. Leaves a settings file
+# Adds or removes a UserPromptSubmit hook (the /respell hook, the focus hook). Prints one line saying what happened. Leaves a settings file
 # that cannot be parsed untouched (exit status 3).
-edit_hook() {  # edit_hook add|remove
-  node - "$settings" "$1" "$hook_mark" "$hook_command" <<'NODE'
+edit_hook() {  # edit_hook add|remove <mark> <label>
+  node - "$settings" "$1" "$2" "$(hook_cmd "$2")" "$3" <<'NODE'
 const fs = require('node:fs');
-const [file, action, mark, command] = process.argv.slice(2);
+const [file, action, mark, command, label] = process.argv.slice(2);
 let settings = {};
 if (fs.existsSync(file)) {
   try { settings = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) {
@@ -66,19 +67,19 @@ const ours = (h) => typeof h.command === 'string' && h.command.includes(mark);
 const groups = (settings.hooks || {}).UserPromptSubmit || [];
 const present = groups.some((g) => (g.hooks || []).some(ours));
 if (action === 'add') {
-  if (present) { console.log('the /respell hook is already in the settings'); process.exit(0); }
+  if (present) { console.log(`the ${label} hook is already in the settings`); process.exit(0); }
   settings.hooks = settings.hooks || {};
   settings.hooks.UserPromptSubmit = [...groups, { hooks: [{ type: 'command', command }] }];
   fs.mkdirSync(require('node:path').dirname(file), { recursive: true });
   fs.writeFileSync(file, `${JSON.stringify(settings, null, 2)}\n`);
-  console.log(`added the /respell hook to ${file}`);
+  console.log(`added the ${label} hook to ${file}`);
 } else {
-  if (!present) { console.log('the /respell hook was not in the settings'); process.exit(0); }
+  if (!present) { console.log(`the ${label} hook was not in the settings`); process.exit(0); }
   const left = groups.map((g) => ({ ...g, hooks: (g.hooks || []).filter((h) => !ours(h)) })).filter((g) => g.hooks.length > 0);
   if (left.length > 0) settings.hooks.UserPromptSubmit = left; else delete settings.hooks.UserPromptSubmit;
   if (Object.keys(settings.hooks).length === 0) delete settings.hooks;
   fs.writeFileSync(file, `${JSON.stringify(settings, null, 2)}\n`);
-  console.log(`removed the /respell hook from ${file}`);
+  console.log(`removed the ${label} hook from ${file}`);
 }
 NODE
 }
@@ -105,13 +106,17 @@ for path in "$source_dir"/*/; do
   fi
 done
 
-if [ -d "$source_dir/respell" ]; then
-  if [ "$mode" = install ]; then message="$(edit_hook add)"; else message="$(edit_hook remove)"; fi
+hook_for() {  # hook_for <skill> <mark> <label>
+  [ -d "$source_dir/$1" ] || return 0
+  if [ "$mode" = install ]; then message="$(edit_hook add "$2" "$3")"; else message="$(edit_hook remove "$2" "$3")"; fi
   status=$?
   echo "hook: $message"
   case "$message" in added*|removed*) changed=1 ;; esac
   [ "$status" = 3 ] && echo "hook: add it by hand, or repair the file and run this script again"
-fi
+  return 0
+}
+hook_for respell "$hook_mark" /respell
+hook_for adjutant-online "$focus_mark" focus
 
 if [ "$changed" = 0 ]; then echo "Nothing changed."
 elif [ "$mode" = install ]; then echo "Skills installed in $dest for the checkout at $root. Start a new Claude Code session to use them."

@@ -1,5 +1,5 @@
 import type { Engine } from '../types';
-import { respell } from '../text';
+import { linePronunciation, respell } from '../text';
 
 /**
  * The Piper voice itself, independent of where it runs: the page and the
@@ -70,7 +70,8 @@ export function createPiper(deps: PiperDeps, voice: string | null): Engine {
     const pad = map['_'];
     const ids = [...map['^'], ...pad];
     const end = /[.!?]$/.test(sentence) ? sentence.slice(-1) : '.';
-    const clauses = sentence.replace(/[.!?…]+$/, '').split(/[,;:]\s*/).filter((c) => c.trim());
+    const fixed = linePronunciation(sentence); // a fixed line with an approved pronunciation, before any respelling
+    const clauses = fixed ? [`[[${fixed}]]`] : sentence.replace(/[.!?…]+$/, '').split(/[,;:]\s*/).filter((c) => c.trim());
     for (let i = 0; i < clauses.length; i++) {
       // A clause written as [[…]] is already phonemes (Piper's own convention): for a phrase whose
       // stress the dictionary gets wrong, such as "Where WAS I?".

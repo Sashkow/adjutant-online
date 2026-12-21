@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { NEW_TERM, markNewTerms, splitAtNewTerms, BLIP_AFTER_SECONDS, MAX_CHARS, checkText, cardinal, digits, hasPath, joinWithGaps, normalisePeak, ordinal, prepareSpeech, speakNumbers, year, setWordList, speakPaths, splitName, respell, splitParagraphs, splitSentences, tightenPauses, trimSilence, type PathContext } from './text';
+import { NEW_TERM, markNewTerms, splitAtNewTerms, BLIP_AFTER_SECONDS, MAX_CHARS, checkText, cardinal, digits, hasPath, joinWithGaps, normalisePeak, ordinal, prepareSpeech, speakNumbers, year, setWordList, speakPaths, splitName, respell, linePronunciation, splitParagraphs, splitSentences, tightenPauses, trimSilence, type PathContext } from './text';
 
 describe('checkText', () => {
   it('rejects empty and whitespace-only text', () => {
@@ -194,6 +194,32 @@ describe('new-term markers', () => {
     expect(out.sentences).toEqual(['We use', 'nuclear norm minimization', 'for the gaps.']);
     expect(out.distinct).toEqual([false, true, false]);
     expect(out.blipBefore).toEqual([false, true, false]);
+  });
+});
+
+describe('linePronunciation', () => {
+  it('gives the approved phonemes for a sentence that is exactly a fixed line', () => {
+    expect(linePronunciation('Research complete.')).toBe('ɹˈiːsɜːtʃ kəmplˈiːt');
+    expect(linePronunciation('Upgrade complete.')).toBe('ˈʌp ɡɹeɪd kəmplˈiːt');
+    expect(linePronunciation('Not enough energy.')).toBe('nɑːt ɪnˈʌf ɛnˈɜːdʒi');
+    expect(linePronunciation('Not enough minerals.')).toBe('nɑːt ɪnˈʌf mɪnˈɜːlz');
+  });
+
+  it('ignores capitals, outer spaces and the closing mark', () => {
+    expect(linePronunciation('  UPGRADE  complete! ')).toBe('ˈʌp ɡɹeɪd kəmplˈiːt');
+    expect(linePronunciation('not enough minerals')).toBe('nɑːt ɪnˈʌf mɪnˈɜːlz');
+  });
+
+  it('finds the line after the opening words of a notification, once the text is split into sentences', () => {
+    expect(splitSentences('Priority alert! Not enough energy.').map(linePronunciation)).toEqual([undefined, 'nɑːt ɪnˈʌf ɛnˈɜːdʒi']);
+    expect(splitSentences('Message from shop api. Upgrade complete. The parser is fixed.').map(linePronunciation)).toEqual([undefined, 'ˈʌp ɡɹeɪd kəmplˈiːt', undefined]);
+  });
+
+  it('leaves the same words inside another sentence alone', () => {
+    expect(linePronunciation('The upgrade of the parser needs more energy.')).toBeUndefined();
+    expect(linePronunciation('Upgrade complete, at last.')).toBeUndefined();
+    expect(linePronunciation('constructor')).toBeUndefined();
+    expect(respell('The upgrade is complete.')).toBe('The ubgrade is complete.');
   });
 });
 

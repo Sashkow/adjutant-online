@@ -110,10 +110,12 @@ Pick the ONE row that fits what the sentence reports, and give the sentence that
 
 **Table A. Alerts: a thing and its state. No "I", no form of address.**
 
+Never open a line with "Priority alert!" (or "Увага!"): the speaker adds those words itself, and only when an urgent line cuts into a reading in progress. A rewording that finds them at the start of a sentence drops them.
+
 | The sentence reports | Frame | Example |
 |---|---|---|
 | A task, command or job finished | "[Thing] complete." | "Build task complete after four minutes." |
-| A task, command or job failed (the sentence says "failed" about it) | "Priority alert! [Thing] failed." then the detail | "Priority alert! Build task failed. Exit code number two." |
+| A task, command or job failed (the sentence says "failed" about it) | "[Thing] failed." then the detail | "Build task failed. Exit code number two." |
 | One thing was found, noticed or caught (an error, a change, a conflict, an intruder) | "[Thing] detected." This is her favourite; prefer it when it fits. | "Merge conflict detected." "Unauthorized entry detected." |
 | Something was switched on or started | "[Thing] activated." or "[Thing] initiated." | "Debug logging activated." "Deploy sequence initiated." |
 | Where something is (a file, a setting, an error at a place) | "[Thing] located in [place]." Add no place of your own, except the relative places of repair E for a relative path: "at this location", "directly below our position", "beneath this area". | "Configuration file located in the home directory." |
@@ -121,11 +123,18 @@ Pick the ONE row that fits what the sentence reports, and give the sentence that
 | There is too little of something, or more is needed | "Not enough [thing]." or "Insufficient [thing]." or "Additional [thing] required." | "Not enough disk space." "Additional permissions required." |
 | How long until something happens | "[Time] until [event]." | "Ten minutes until the backup finishes." |
 
-Stand-ins for a shortage. When the whole sentence is only that one of these is running short, her own line may be used in place of naming it:
+Twelve of her lines have one fixed meaning each, set by the owner on 2026-12-18, and are never used for anything else:
 
-- credits, tokens, money, budget or quota: "Not enough minerals."
-- memory, disk space, storage or capacity: "Additional supply depots required."
-- rate limit, power, battery or computing power: "Insufficient vespene gas."
+- "Not enough minerals." — the processors are overloaded.
+- "Insufficient Vespene gas." — memory (RAM) is running low.
+- "Not enough energy." — the battery is at five percent or lower.
+- "Heat exceeding recommended level." — the computer runs hotter than recommended.
+- "Heat level critical: shutdown imminent." — the computer is close to switching itself off.
+- "Additional supply depots required." — a session's context is half full.
+- "Research complete." / "Upgrade complete." / "Your forces are under attack." / "Your base is under attack." — how a turn ended: a report, a finished code change, new work failing, something that worked before now broken.
+- "Add-on complete." — a comm tab was opened in the command center. "Abandoning auxiliary structure." — a comm tab was closed, or an unused shell was closed at the owner's request.
+
+A shortage of anything else is said with the real thing named, in the frames above: "Not enough disk space." "Insufficient credits." "The rate limit is reached." Credits, tokens, quota, money, disk, storage, rate limits and power never take one of the twelve lines.
 
 **Table B. Briefing: she speaks in sentences, with "I".**
 
@@ -142,6 +151,9 @@ Stand-ins for a shortage. When the whole sentence is only that one of these is r
 | The sentence quotes an error message or someone else's words | "Receiving incoming transmission: [the quoted words]. Transmission ended." | "Receiving incoming transmission: file not found. Transmission ended." |
 | Confusion or a contradiction: something is unclear, does not make sense, does not match what was said or expected, or the listener is asked what they meant | Put "Majustrait," first. | "Majustrait, the file you named does not exist." |
 | The listener has not answered or seems to be away | "Majustrait? Are you all right?" may follow the statement. | "The question is still open. Majustrait? Are you all right?" |
+| Something is paused, held or blocked until another thing happens | "[Thing] is suspended, pending [the other thing]." Only when the original says both what waits and what it waits for. | "The merge is suspended, pending review." |
+| A search or check that found nothing but one thing | "I have been unable to locate any [things] except [the one]." When it is spoken, end the line after "except" and say what follows as a line of its own, so the speaker's short blip falls before it and sets it apart. | "I have been unable to locate any failing test except" / "the parser test." |
+| A fact, followed by what it suggests (the original has both) | The fact as it is, then, as a second sentence, "It appears that [what it suggests]." or, when the second sentence is about the same thing, "[It/He/She/They] appears to have [done it]." | "The process no longer answers. It appears to have stopped." "The tests no longer run. It appears that the runner is missing." |
 | Any other question, request or instruction | Keep its form. No form of address. | "Which database should I use?" |
 | Anything else | The sentence as it is. No form of address. | "The build is green." |
 
@@ -155,6 +167,7 @@ Rules for the frame:
 - The frame adds no linking or polite words either: no "however", no "please", no "unfortunately".
 - Words from the original that are not risky keep their meaning: "warnings" stays "warnings", never "problems".
 - If the original has a second clause with a reason or detail, keep it as a second sentence after the frame.
+- A frame is used only where the sentence already has that logic (a wait and its cause, a search and its one result, a fact and its inference). If the sentence has to be bent to fit, leave it plain. (Owner, 2026-12-09: "only if it is quite a good application; do not force things.")
 
 ### Step 5. Check before you answer
 
@@ -193,13 +206,13 @@ Input: I reverted the schema change and restored the backup.
 Output: I have reverted the schema change and restored the backup copy.
 
 Input: Task lint failed with exit code 9.
-Output: Priority alert! Code check task failed. Exit code number nine.
+Output: Code check task failed. Exit code number nine.
 
 Input: Command npm run build complete after 3 minutes.
 Output: Command package manager run build complete after three minutes.
 
 Input: Command git pull failed with exit code 128.
-Output: Priority alert! Command git pull failed. Exit code number 128.
+Output: Command git pull failed. Exit code number 128.
 
 Input: Merging this will overwrite the release notes.
 Output: Be advised: merging this will overwrite the release notes.
@@ -285,7 +298,7 @@ Input: Verbose logging is now turned on.
 Output: Verbose logging activated.
 
 Input: We are out of API credits.
-Output: Not enough minerals.
+Output: Insufficient credits.
 
 Input: The disk is almost full, so the build needs more space.
 Output: Not enough disk space. The build needs more.

@@ -97,23 +97,21 @@ function sourceName({ project, folder, terminal, topic } = {}) {
 }
 
 /**
- * The notification with its opening words: "Priority alert from <source>!" for a failure or a
- * question, "Message from <source>." for the rest. Ukrainian text gets Ukrainian opening words.
- * Alert words the message already opens with are not said twice.
+ * The notification with its opening words: "Message from <source>." for every line, failure or not;
+ * Ukrainian text gets Ukrainian opening words. Urgency is not in the words: an alert is passed to the
+ * speaker with --alert, and the speaker says "Priority alert!" only if it cuts into a reading.
+ * Alert words the message itself opens with are removed, so they are never a fixed opening.
  */
-function announce(text, { alert = false, source = '' } = {}) {
+function announce(text, { source = '', line = '', bare = false } = {}) {
   let body = String(text || '').trim();
+  const rest = body.replace(/^(priority alert|увага)(?![a-zа-яіїєґ'’])\s*[!.,:]?\s*/i, '');
+  if (rest && rest !== body) body = rest[0].toUpperCase() + rest.slice(1);
+  // A warning about the machine is about no project: it opens with nothing.
+  if (bare) return body;
   const ukrainian = /[\u0400-\u04FF]/.test(body);
-  if (alert) {
-    const rest = body.replace(/^(priority alert|увага)\s*[!.,:]?\s*/i, '');
-    if (rest && rest !== body) body = rest[0].toUpperCase() + rest.slice(1);
-  }
-  if (ukrainian) {
-    if (alert) return `Увага! ${source ? `Проєкт ${source}` : 'Інший проєкт'}. ${body}`;
-    return `${source ? `Повідомлення від проєкту ${source}` : 'Повідомлення з іншого проєкту'}. ${body}`;
-  }
-  const from = source || 'another project';
-  return alert ? `Priority alert from ${from}! ${body}` : `Message from ${from}. ${body}`;
+  const extra = line && !ukrainian ? ` ${line}` : ''; // a game line follows the opening words; Ukrainian gets none
+  if (ukrainian) return `${source ? `Повідомлення від проєкту ${source}` : 'Повідомлення з іншого проєкту'}. ${body}`;
+  return `Message from ${source || 'another project'}.${extra} ${body}`;
 }
 
 module.exports = { duration, taskMessage, commandMessage, claudeMessage, program, failed, asksQuestion, meaningfulTerminal, projectFromFolder, sourceName, announce };

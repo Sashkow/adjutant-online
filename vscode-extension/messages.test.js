@@ -127,21 +127,23 @@ describe('who a notification is from', () => {
     expect(projectFromFolder('/tmp', '/home/me', '/tmp')).toBe('');
     expect(projectFromFolder('/home/me/code/site', '/home/me', '/tmp')).toBe('site');
   });
-  it('opens an alert and a plain message differently', () => {
-    expect(announce('Task build failed with exit code 2.', { alert: true, source: 'shop api' })).toBe('Priority alert from shop api! Task build failed with exit code 2.');
+  it('opens an alert and a plain message alike: the speaker decides on "Priority alert!"', () => {
+    expect(announce('Task build failed with exit code 2.', { alert: true, source: 'shop api' })).toBe('Message from shop api. Task build failed with exit code 2.');
     expect(announce('Task build complete.', { source: 'shop api' })).toBe('Message from shop api. Task build complete.');
   });
   it('says "another project" when the source is unknown', () => {
-    expect(announce('Should I continue?', { alert: true })).toBe('Priority alert from another project! Should I continue?');
+    expect(announce('Should I continue?', { alert: true })).toBe('Message from another project. Should I continue?');
     expect(announce('Build complete.')).toBe('Message from another project. Build complete.');
   });
-  it('does not say the alert words twice', () => {
-    expect(announce('Priority alert! The build failed.', { alert: true, source: 'site' })).toBe('Priority alert from site! The build failed.');
-    expect(announce('Увага, халепа: зібрати проєкт не вдалося.', { alert: true, source: 'site' })).toBe('Увага! Проєкт site. Халепа: зібрати проєкт не вдалося.');
+  it('never keeps the alert words as a fixed opening', () => {
+    expect(announce('Priority alert! The build failed.', { alert: true, source: 'site' })).toBe('Message from site. The build failed.');
+    expect(announce('Priority alert! The build failed.', { source: 'site' })).toBe('Message from site. The build failed.');
+    expect(announce('Увага, халепа: зібрати проєкт не вдалося.', { alert: true, source: 'site' })).toBe('Повідомлення від проєкту site. Халепа: зібрати проєкт не вдалося.');
+    expect(announce('Priority alerts are rare now.', { source: 'site' })).toBe('Message from site. Priority alerts are rare now.');
   });
   it('opens a Ukrainian message in Ukrainian', () => {
     expect(announce('Усі тести пройдено.', { source: 'site' })).toBe('Повідомлення від проєкту site. Усі тести пройдено.');
-    expect(announce('Що далі?', { alert: true })).toBe('Увага! Інший проєкт. Що далі?');
+    expect(announce('Що далі?', { alert: true })).toBe('Повідомлення з іншого проєкту. Що далі?');
   });
 });
 
@@ -195,5 +197,12 @@ describe('turns started by another session', async () => {
   it('is announced when it is a hand-back from the own helper agent', () => {
     const peer = hook.peerOfTurn(transcript('handback.jsonl', { turnOrigin: 'peer', origin: { kind: 'peer', handback: true } }));
     expect(hook.announcesTurn(peer)).toBe(true);
+  });
+});
+
+describe('machine warnings have no source', () => {
+  it('opens an urgent one and a calm one with nothing (the speaker adds "Priority alert!" over a reading)', () => {
+    expect(messages.announce('Not enough energy.', { alert: true, bare: true })).toBe('Not enough energy.');
+    expect(messages.announce('Insufficient Vespene gas.', { bare: true })).toBe('Insufficient Vespene gas.');
   });
 });

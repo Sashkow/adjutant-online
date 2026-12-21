@@ -10,7 +10,8 @@ close:
   no-vscode <reason>           3  no window with the extension holds its terminal
   timeout <name>               4  the tab is closed but the process still runs after 10 seconds
 move:
-  moved <name> [<new id>] [unplaced]  0  the session runs in the target window; a new id only if it changed
+  moved <name> [<new id>] [unplaced]  0  the session runs in the target window; a new id only if it changed;
+                                  unplaced: the extension checked and the tab is not where asked (why: on stderr)
   unknown | refused self|voice|busy   2  nothing was changed (busy: in the middle of a turn)
   no-window <path>             3  the target window is not open; nothing was changed
   no-vscode <reason>           3  its terminal is in no window with the extension; nothing was changed
@@ -42,7 +43,7 @@ vt = op.vt
 CACHE = vt.CACHE
 TAB_REQUEST = os.path.join(CACHE, 'tab-request.json')
 TAB_RESULT = os.path.join(CACHE, 'tab-result.json')
-TAB_WAIT = 5        # seconds for a window to answer a close or place request
+TAB_WAIT = 15       # seconds for a window to answer a close or place request (placing waits for VS Code at each step)
 EXIT_WAIT = 10      # seconds for a closed session's process to end
 UUID = re.compile(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
 
@@ -203,7 +204,10 @@ def cmd_move(name, place, wait):
             return 'no-vscode: the target window did not answer the place request', 3
         if result.get('status') != 'placed':
             return f"failed {result.get('reason', 'the extension refused')}", 4
-        return f"moved {s['name']}{'' if result.get('placed', True) else ' unplaced'}", 0
+        if result.get('placed') is False:
+            print(f"unplaced: {result.get('reason') or 'the tab is not where it was asked to go'}", file=sys.stderr)
+            return f"moved {s['name']} unplaced", 0
+        return f"moved {s['name']}", 0
     if not any(s['shell'] in shells for shells in terminals.values()):
         return f"no-vscode: the terminal of {s['name']} is in no VS Code window with the extension", 3
     # Everything that could stop the session from starting again is checked before its tab is closed.
@@ -227,6 +231,8 @@ def cmd_move(name, place, wait):
         return resume_failed
     shell = int(result.get('shellPid') or 0)
     unplaced = ' unplaced' if result.get('placed') is False else ''
+    if unplaced:
+        print('unplaced: the new tab is not where it was asked to go', file=sys.stderr)
     deadline = time.time() + wait
     while time.time() < deadline:
         for x in vt.load_sessions():

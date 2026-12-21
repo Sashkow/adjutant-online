@@ -6,6 +6,13 @@ const { spawn } = require('node:child_process');
 const { taskMessage, commandMessage, claudeMessage, program, failed, asksQuestion, sourceName, announce } = require('./messages');
 const hook = require('./hook');
 const { rephrase, WORK_DIR: REPHRASE_DIR } = require('./rephrase');
+const outcome = require('./outcome');
+const machine = require('./machine');
+const { createPlacer } = require('./placement');
+
+/** Small per-session memories beside the event spool: the last trouble line, and the context warning given. */
+const OUTCOME_DIR = path.join(path.dirname(hook.EVENTS_DIR), 'outcome');
+const CONTEXT_DIR = path.join(path.dirname(hook.EVENTS_DIR), 'context');
 
 /** Events older than this are stale (VS Code was closed when they happened). */
 const EVENT_MAX_AGE_MS = 60_000;
@@ -28,18 +35,33 @@ function cliPath() {
 
 /**
  * `asIs` skips the rewording step and the opening words (the voice test, which is about the sound).
- * `alert` marks a failure or a question: it opens with "Priority alert from <source>!"; anything
- * else opens with "Message from <source>.". `source` says which project or session it is about.
+ * Every notification opens with "Message from <source>.". `alert` marks a failure or a question: it is
+ * passed to the speaker with --alert, which says "Priority alert!" only if the line cuts into a reading.
+ * `source` says which project or session it is about.
  * `peer` is true for a turn that another session started; only then does the voice take a variant (part 6 of the
  * change focus-phrase-set-apart sets it; nothing does yet, so no variant is used).
  * `folder` is that session's working folder: file paths in the text are said relative to it.
  */
-function say(text, asIs = false, alert = false, source = '', peer = '', folder = '') {
+/**
+ * `extra` may carry: `message` (the turn's final message, to be judged for an outcome line), `sessionId`,
+ * `suffix` (a sentence spoken after the notification), `fixed` (spoken as written, not reworded), `bare`
+ * (no source: a warning about the machine), `wait` (no priority: wait for a reading to end), `front` (first in the queue).
+ */
+function say(text, asIs = false, alert = false, source = '', peer = '', folder = '', extra = {}) {
   if (!config().get('enabled')) return;
   log.appendLine(`say: ${text}`);
-  queue.push({ text, asIs, alert, source, peer, folder });
-  if (queue.length > MAX_QUEUE) queue = queue.slice(-MAX_QUEUE); // a burst: keep the latest
+  const item = { text, asIs, alert, source, peer, folder, ...extra };
+  if (extra.front) queue.unshift(item); else queue.push(item);
+  if (queue.length > MAX_QUEUE) queue = extra.front ? queue.slice(0, MAX_QUEUE) : queue.slice(-MAX_QUEUE); // a burst: keep the latest
   void drain();
+}
+
+/** The outcome class of an announced turn, '' for none. Never rejects; starts at once, beside the rewording. */
+async function judged(item) {
+  if (!item.message || !config().get('outcomeLines')) return '';
+  const result = await outcome.judge(item.message, { claudePath: config().get('claudePath'), model: config().get('rephraseModel') });
+  log.appendLine(`outcome: ${result || 'none'}`);
+  return result;
 }
 
 async function drain() {
@@ -47,8 +69,17 @@ async function drain() {
   speaking = true;
   while (queue.length) {
     const item = queue.shift();
-    const worded = await clearer(item);
-    const error = await run(item.asIs ? worded : announce(worded, item), item.peer ? item.source : '', item.folder);
+    const [worded, kind] = await Promise.all([clearer(item), judged(item)]);
+    let { alert } = item;
+    let line = '';
+    if (item.message) {
+      const d = outcome.decide(kind, { question: item.alert, last: outcome.readMark(OUTCOME_DIR, item.sessionId) });
+      ({ alert, line } = d);
+      outcome.writeMark(OUTCOME_DIR, item.sessionId, d.trouble);
+    }
+    let spoken = item.asIs ? worded : announce(worded, { source: item.source, line, bare: item.bare });
+    if (item.suffix) spoken = `${spoken} ${item.suffix}`;
+    const error = await run(spoken, item.peer ? item.source : '', item.folder, !item.wait, !item.asIs && alert);
     if (error) {
       log.appendLine(`error: ${error}`);
       if (!warned) {
@@ -69,8 +100,8 @@ function variantFor(source) {
 }
 
 /** The wording to speak: reworded for the voice by a model call, or the original if that is off or fails. */
-async function clearer({ text, asIs }) {
-  if (asIs || !config().get('rephrase')) return text;
+async function clearer({ text, asIs, fixed }) {
+  if (asIs || fixed || !config().get('rephrase')) return text;
   const result = await rephrase(text, { claudePath: config().get('claudePath'), model: config().get('rephraseModel') });
   log.appendLine(result.note ? `not reworded (${result.note})` : `reworded: ${result.text}`);
   return result.text;
@@ -79,14 +110,16 @@ async function clearer({ text, asIs }) {
 /**
  * Runs the speaker program; resolves to an error message, or '' on success. A notification has
  * priority over a reading in progress: the reading stops, and comes back when this has been said.
+ * `alert` (a failure or a question) lets the speaker open with "Priority alert!" when it cuts a reading;
+ * the speaker alone decides (change alert-only-on-interruption).
  */
-function run(text, source = '', folder = '') {
+function run(text, source = '', folder = '', priority = true, alert = false) {
   return new Promise((resolve) => {
     const cli = cliPath();
     if (!cli || !fs.existsSync(cli)) return resolve(`speaker program not found at "${cli}". Run "npm run build:cli" in the Adjutant Online project or set adjutantVoice.cliPath.`);
     const link = config().get('voiceLink');
     const variant = config().get('variants') ? variantFor(source) : ''; // `source` is empty unless sessions are talking to each other
-    const args = [cli, '--priority', ...(link ? ['--link', link] : []), ...(variant ? ['--variant', variant] : []), ...(folder ? ['--position', folder] : []), text];
+    const args = [cli, ...(priority ? ['--priority'] : []), ...(priority && alert ? ['--alert'] : []), ...(link ? ['--link', link] : []), ...(variant ? ['--variant', variant] : []), ...(folder ? ['--position', folder] : []), '--', text];
     const child = spawn(config().get('nodePath') || 'node', args, { stdio: ['ignore', 'ignore', 'pipe'] });
     let stderr = '';
     child.stderr.on('data', (d) => { stderr += d; });
@@ -158,6 +191,21 @@ function inWorkspace(dir) {
   return !!dir && (vscode.workspace.workspaceFolders || []).some((f) => dir === f.uri.fsPath || dir.startsWith(f.uri.fsPath + path.sep));
 }
 
+/**
+ * The once-per-session warning that the context is half full: { text } the first time it is, else undefined.
+ * Marks the session as warned when it returns the text.
+ */
+function contextWarning(event, message) {
+  if (!event.session_id || !config().get('outcomeLines')) return undefined;
+  if (outcome.readMark(CONTEXT_DIR, event.session_id)) return undefined;
+  const tokens = hook.contextTokens(event.transcript_path);
+  if (!outcome.halfFull(tokens, config().get('contextWindowTokens'))) return undefined;
+  outcome.sweep(CONTEXT_DIR);
+  outcome.writeMark(CONTEXT_DIR, event.session_id, String(tokens));
+  log.appendLine(`context: ${tokens} tokens, half of the window`);
+  return { text: /[\u0400-\u04ff]/.test(message || '') ? outcome.CONTEXT_LINE_UK : outcome.CONTEXT_LINE };
+}
+
 function handleEvent(file) {
   let event;
   try {
@@ -177,13 +225,15 @@ function handleEvent(file) {
     if (!hook.announcesTurn(peer)) { log.appendLine(`quiet: turn started by ${peer.name || 'another session'}; the asking session reports it`); return; }
     // A turn whose length cannot be worked out is announced, so nothing long goes unreported.
     const seconds = hook.turnSeconds(event.transcript_path);
-    if (!peer && seconds !== undefined && seconds < config().get('minimumSeconds')) { // a message from a session is always reported
-      log.appendLine(`quiet: Claude turn took ${Math.round(seconds)} s`);
-      return;
-    }
+    if (!peer && seconds !== undefined && seconds < config().get('minimumSeconds')) log.appendLine(`quiet: Claude turn took ${Math.round(seconds)} s`);
     const message = event.last_assistant_message || hook.lastAssistantText(event.transcript_path);
     const source = sourceName({ project: projectOf(event.cwd), folder: event.cwd, topic: hook.sessionTopic(event.transcript_path) });
-    say(claudeMessage(message), false, asksQuestion(message), source, '', event.cwd);
+    const warning = contextWarning(event, message);
+    if (!peer && seconds !== undefined && seconds < config().get('minimumSeconds')) { // short turn: only the context warning, on its own
+      if (warning) say(warning.text, false, false, source, '', event.cwd, { fixed: true });
+      return;
+    }
+    say(claudeMessage(message), false, asksQuestion(message), source, '', event.cwd, { message, sessionId: event.session_id, suffix: warning ? warning.text : '' });
   };
   if (inWorkspace(event.cwd)) claim();
   else setTimeout(claim, FOREIGN_WINDOW_DELAY_MS);
@@ -207,6 +257,42 @@ function watchClaude(context) {
   try { watcher = fs.watch(hook.EVENTS_DIR, scan); } catch { /* fall back to the timer alone */ }
   const timer = setInterval(scan, 3000);
   context.subscriptions.push({ dispose() { watcher?.close(); clearInterval(timer); } });
+}
+
+// ---- Machine warnings: processors, memory, battery, heat -------------------
+
+const MACHINE_STATE = path.join(path.dirname(hook.EVENTS_DIR), 'machine-state.json');
+const MACHINE_LOCK = path.join(path.dirname(hook.EVENTS_DIR), 'machine-lock.json');
+const MACHINE_POLL_MS = 10_000;
+
+/** The begin and clear figures from the settings (adjutantVoice.machine.*); a figure not set keeps its default. */
+function machineSettings() {
+  const out = {};
+  for (const key of Object.keys(machine.DEFAULTS)) {
+    const v = config().get(`machine.${key}`);
+    if (typeof v === 'number') out[key] = v;
+  }
+  return out;
+}
+
+/** One reading of the machine. Only the window that holds the lock reads; the others wait a minute for it to go. */
+function machineTick() {
+  if (!config().get('machineWarnings') || !machine.holdsLock(MACHINE_LOCK)) return;
+  const before = machine.loadState(MACHINE_STATE);
+  const result = machine.tick(before, machine.readAll(), Date.now(), machineSettings());
+  machine.saveState(MACHINE_STATE, result.state);
+  for (const e of result.events) log.appendLine(`machine: ${e}`);
+  for (const cond of result.speak) {
+    // A fixed line: not reworded, no source, the default voice. The two urgent ones interrupt a reading; the others wait for it.
+    say(cond.line, false, cond.urgent, '', '', '', { fixed: true, bare: true, wait: !cond.urgent, front: !!cond.front });
+  }
+}
+
+function watchMachine(context) {
+  if (process.platform !== 'linux') return;
+  const timer = setInterval(() => { try { machineTick(); } catch (e) { log.appendLine(`machine: ${e.message}`); } }, MACHINE_POLL_MS);
+  setTimeout(() => { try { machineTick(); } catch { /* the timer tries again */ } }, 2000);
+  context.subscriptions.push({ dispose() { clearInterval(timer); } });
 }
 
 // ---- Teleport: type /adjutant-online into another session's terminal ------
@@ -357,19 +443,21 @@ async function terminalByShell(shellPid) {
   return undefined;
 }
 
-/** The editor group and index of a terminal shown as an editor tab, found by its being the group's active tab. */
-function editorTabOf(terminal) {
-  for (const group of vscode.window.tabGroups.all) {
-    const tab = group.activeTab;
-    if (tab && tab.input instanceof vscode.TabInputTerminal && tab.label === terminal.name) return { group, index: group.tabs.indexOf(tab) };
-  }
-  return undefined;
+let placer;
+const placing = () => (placer ||= createPlacer(vscode));
+
+/** Placements one at a time: two at once would each move the other's active editor. */
+let placementChain = Promise.resolve();
+function oneAtATime(work) {
+  const run = placementChain.then(work, work);
+  placementChain = run.catch(() => {});
+  return run;
 }
 
 /**
  * The terminal location for a request's placement: `after` (a shell pid) puts the tab in that terminal's editor
  * group, directly after it (a new editor opens right of its group's active one); `group` "right" or "left" puts it
- * in editor group two or one. Keyboard focus stays where it is. { location, placed } or {} for no placement.
+ * in editor group two or one. Keyboard focus stays where it is. { location, placed, anchor } or {} for no placement.
  */
 async function placementFor(request) {
   const afterShell = Number(request.afterShell) || 0;
@@ -377,15 +465,28 @@ async function placementFor(request) {
     const anchor = afterShell ? await terminalByShell(afterShell) : undefined;
     if (anchor) {
       anchor.show(true); // the anchor becomes its group's active editor, without focus
-      await new Promise((r) => setTimeout(r, 150));
-      const at = editorTabOf(anchor);
-      if (at) return { location: { viewColumn: at.group.viewColumn, preserveFocus: true }, placed: true, anchor: at };
+      await placing().until(() => placing().locate(anchor)?.active);
+      const at = placing().locate(anchor);
+      if (at) return { location: { viewColumn: at.column, preserveFocus: true }, placed: true, anchor };
     }
     return { location: { viewColumn: vscode.ViewColumn.One, preserveFocus: true }, placed: false };
   }
   if (request.group === 'right') return { location: { viewColumn: vscode.ViewColumn.Two, preserveFocus: true }, placed: true };
   if (request.group === 'left') return { location: { viewColumn: vscode.ViewColumn.One, preserveFocus: true }, placed: true };
   return {};
+}
+
+/** Whether a new terminal's tab is where its request wanted it, without moving anything. */
+function landed(terminal, request, place) {
+  const t = placing().locate(terminal);
+  if (!t) return false;
+  if (place.anchor) {
+    const a = placing().locate(place.anchor);
+    return !!a && a.column === t.column && t.index === a.index + 1;
+  }
+  if (request.group === 'right') return t.column === 2;
+  if (request.group === 'left') return t.column === 1;
+  return true;
 }
 
 /**
@@ -422,20 +523,24 @@ async function handleOpen() {
   let command = request.resume ? `claude --resume ${request.resume}` : 'claude';
   if (PERMISSION_MODES.has(request.mode)) command += ` --permission-mode ${request.mode}`;
   try {
-    const place = await placementFor(request);
-    const terminal = vscode.window.createTerminal({ name, cwd: repo, ...(place.location ? { location: place.location } : {}) });
-    if (!place.location) terminal.show();
-    terminal.sendText(command, true);
-    const shellPid = await terminal.processId;
-    if (place.anchor) await new Promise((r) => setTimeout(r, 150));
-    if (place.anchor) {
-      const now = editorTabOf(terminal);
-      if (!now || now.group !== place.anchor.group || now.index !== place.anchor.index + 1) {
-        log.appendLine(`open-session: the new tab did not land directly after its anchor (${now ? now.index : '?'} vs ${place.anchor.index + 1})`);
+    await oneAtATime(async () => {
+      const place = await placementFor(request);
+      const terminal = vscode.window.createTerminal({ name, cwd: repo, ...(place.location ? { location: place.location } : {}) });
+      if (!place.location) terminal.show();
+      terminal.sendText(command, true);
+      const shellPid = await terminal.processId;
+      let placed = place.placed !== false;
+      if (place.location && placed) {
+        // createTerminal's view column is a wish: look, and move the tab if it went elsewhere.
+        if (!(await placing().until(() => landed(terminal, request, place)))) {
+          const fixed = await placing().place(terminal, request, place.anchor);
+          placed = fixed.placed;
+          log.appendLine(`open-session: the new tab did not land where asked; moved it${placed ? '' : `, still unplaced: ${fixed.reason}`}`);
+        }
       }
-    }
-    log.appendLine(`open-session: started "${command}" in a new tab "${name}" (shell ${shellPid}) in ${repo}`);
-    writeOpenResult({ id: request.id, status: 'started', shellPid: shellPid || 0, placed: place.placed !== false });
+      log.appendLine(`open-session: started "${command}" in a new tab "${name}" (shell ${shellPid}) in ${repo}${placed ? '' : ' (unplaced)'}`);
+      writeOpenResult({ id: request.id, status: 'started', shellPid: shellPid || 0, placed });
+    });
   } catch (e) {
     log.appendLine(`open-session: could not start the terminal: ${e.message}`);
     writeOpenResult({ id: request.id, status: 'failed', reason: `could not start the terminal: ${e.message}` });
@@ -474,43 +579,12 @@ function writeTabResult(result) {
 
 /**
  * Moves a terminal of this window to the request's placement: into the editor area if it is in the panel, then to
- * the right or left group, or directly after the anchor terminal. Focus is given back to the terminal that had it.
+ * the right or left group, or directly after the anchor terminal; checked afterwards. { placed, reason }.
  */
 async function placeTerminal(terminal, request) {
-  const before = vscode.window.activeTerminal;
-  terminal.show(false);
-  await new Promise((r) => setTimeout(r, 150));
-  if (!editorTabOf(terminal)) {
-    await vscode.commands.executeCommand('workbench.action.terminal.moveToEditor');
-    await new Promise((r) => setTimeout(r, 150));
-  }
-  let placed = true;
   const afterShell = Number(request.afterShell) || 0;
-  if (afterShell || request.after) {
-    const anchor = afterShell ? await terminalByShell(afterShell) : undefined;
-    let at;
-    if (anchor) { anchor.show(true); await new Promise((r) => setTimeout(r, 150)); at = editorTabOf(anchor); }
-    terminal.show(false);
-    await new Promise((r) => setTimeout(r, 150));
-    if (at) {
-      const groupIndex = vscode.window.tabGroups.all.indexOf(at.group);
-      const here = editorTabOf(terminal);
-      if (here && here.group !== at.group) await vscode.commands.executeCommand('moveActiveEditor', { to: 'position', by: 'group', value: groupIndex + 1 });
-      await new Promise((r) => setTimeout(r, 150));
-      const anchorIndex = at.group.tabs.findIndex((t) => t.input instanceof vscode.TabInputTerminal && t.label === anchor.name);
-      await vscode.commands.executeCommand('moveActiveEditor', { to: 'position', by: 'tab', value: anchorIndex + 2 });
-    } else {
-      await vscode.commands.executeCommand('moveActiveEditor', { to: 'first', by: 'group' });
-      placed = false;
-    }
-  } else if (request.group === 'right') {
-    if (vscode.window.tabGroups.all.length < 2) await vscode.commands.executeCommand('workbench.action.moveEditorToRightGroup');
-    else await vscode.commands.executeCommand('moveActiveEditor', { to: 'position', by: 'group', value: 2 });
-  } else if (request.group === 'left') {
-    await vscode.commands.executeCommand('moveActiveEditor', { to: 'first', by: 'group' });
-  }
-  if (before && before !== terminal) before.show(false);
-  return placed;
+  const anchor = afterShell ? await terminalByShell(afterShell) : undefined;
+  return placing().place(terminal, request, anchor);
 }
 
 /** Answers a close or place request for a terminal of this window. Types nothing into any terminal. */
@@ -533,9 +607,9 @@ async function handleTab() {
       log.appendLine(`tabs: closed "${target.name}" (shell ${shellPid})`);
       writeTabResult({ id: request.id, status: 'closed' });
     } else {
-      const placed = await placeTerminal(target, request);
-      log.appendLine(`tabs: placed "${target.name}" (shell ${shellPid})${placed ? '' : ', anchor not found'}`);
-      writeTabResult({ id: request.id, status: 'placed', placed });
+      const { placed, reason } = await oneAtATime(() => placeTerminal(target, request));
+      log.appendLine(`tabs: placed "${target.name}" (shell ${shellPid})${placed ? '' : `, unplaced: ${reason}`}`);
+      writeTabResult({ id: request.id, status: 'placed', placed, ...(placed ? {} : { reason }) });
     }
   } catch (e) {
     log.appendLine(`tabs: ${request.action} failed: ${e.message}`);
@@ -674,6 +748,7 @@ function activate(context) {
   watchTasks(context);
   watchTerminal(context);
   watchClaude(context);
+  watchMachine(context);
   watchTeleport(context);
   watchOpen(context);
   watchTabs(context);

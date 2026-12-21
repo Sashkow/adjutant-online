@@ -97,6 +97,27 @@ export function splitAtNewTerms(sentences: string[], startsParagraph: boolean[])
  */
 const RESPELLINGS: Array<[RegExp, string]> = [[/\bupgrad/gi, 'ubgrad'], [/\bslash(?!\u200b)/gi, 'slaash']];
 
+/**
+ * Fixed lines whose words the voice's dictionary stresses wrongly. Each is given as phonemes for the
+ * whole line, approved by the owner by ear on 2026-12-18: "research" stressed on its first syllable;
+ * "upgrade" with a clear "p" and the stress on "up" only; "energy" and "minerals" stressed on the
+ * second syllable, with the vowel of "urgent". Only a sentence that is exactly the line is changed;
+ * the same words inside another sentence are left to the dictionary and to RESPELLINGS. The phonemes
+ * belong to this voice model: a new voice means listening to the four lines again.
+ */
+const LINE_PRONUNCIATIONS: Record<string, string> = {
+  'research complete': 'ɹˈiːsɜːtʃ kəmplˈiːt',
+  'upgrade complete': 'ˈʌp ɡɹeɪd kəmplˈiːt',
+  'not enough energy': 'nɑːt ɪnˈʌf ɛnˈɜːdʒi',
+  'not enough minerals': 'nɑːt ɪnˈʌf mɪnˈɜːlz',
+};
+
+/** The phonemes of a sentence that is exactly one of the fixed lines, whatever its capitals and closing mark. */
+export function linePronunciation(sentence: string): string | undefined {
+  const key = sentence.trim().replace(/[.!?…]+$/, '').replace(/\s+/g, ' ').toLowerCase();
+  return Object.hasOwn(LINE_PRONUNCIATIONS, key) ? LINE_PRONUNCIATIONS[key] : undefined;
+}
+
 /** The text as the voice model should be given it. Keeps a leading capital. */
 export function respell(text: string): string {
   let out = text;

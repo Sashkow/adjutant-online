@@ -1,4 +1,5 @@
 """Tests for voice.sh close-session and move-session. Run: python3 -m unittest scripts/voice_session_tabs_test.py"""
+import io
 import importlib.util
 import json
 import os
@@ -158,6 +159,15 @@ class Move(Base):
         with mock.patch.object(t.vt, 'load_sessions', return_value=[session(5, 'a-2b', 50)]):
             self.assertEqual(t.cmd_move('a-2b', self.place, 1), ('moved a-2b', 0))
         self.assertEqual((self.seen['tab']['action'], self.seen['tab']['group']), ('place', 'right'))
+
+    def test_already_there_but_not_placed_says_so(self):
+        self.window(200)
+        self.terminals(200, [50])
+        self.tab_ext(lambda req: {'status': 'placed', 'placed': False, 'reason': 'the tab did not reach the right group'})
+        err = io.StringIO()
+        with mock.patch.object(t.vt, 'load_sessions', return_value=[session(5, 'a-2b', 50)]), mock.patch('sys.stderr', err):
+            self.assertEqual(t.cmd_move('a-2b', self.place, 1), ('moved a-2b unplaced', 0))
+        self.assertIn('unplaced: the tab did not reach the right group', err.getvalue())
 
     def test_moved_by_resume(self):
         self.window(200)

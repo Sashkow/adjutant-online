@@ -108,7 +108,7 @@ async function rephrase(text, { claudePath = '', model = 'haiku' } = {}) {
   return { text: reworded };
 }
 
-module.exports = { WORK_DIR, accept, rephrase };
+module.exports = { WORK_DIR, accept, rephrase, run };
 
 if (require.main === module) {
   rephrase(process.argv.slice(2).join(' ')).then((r) => console.log(r.note ? `${r.text}\n(original kept: ${r.note})` : r.text));

@@ -4,6 +4,7 @@
 #   read-aloud.sh --stop      stop a reading that is in progress
 #   read-aloud.sh --again     repeat the latest reading, word for word (a slow one slowly)
 #   read-aloud.sh --slow < text   a slow reading: each line is spoken on its own, then a pause
+#   read-aloud.sh -h | --help     this text; nothing is read. Any other option is refused.
 # A paragraph may open with "[topic: SUBJECT]" and then "[voice: NAME]"; neither is spoken.
 # In a slow reading a line may then open with "[hard]" (a hard part: a long pause after it, no blip;
 # the owner's choice, 2026-12-10), and "[new]" before a word sounds the paragraph blip before it (a new term). Pauses:
@@ -18,12 +19,47 @@ pidfile="${XDG_CACHE_HOME:-$HOME/.cache}/adjutant-voice/read-aloud.pid"
 last="$(dirname "$pidfile")/last-reading.txt"   # what was said, for "show me the text" and --again
 slowmark="$last.slow"   # present and not older than $last: the latest reading was a slow one
 voice="$root/scripts/voice.sh"
+relay_send="$(dirname "$(readlink -f "$0")")/relay-send.mjs"
+relay_sock="$(dirname "$pidfile")/relay.sock"
 
+# Caller trace (temporary, see trace-call.sh). A reading's text is copied to a file first, so the
+# start of it can be logged and the rest of the script still reads all of it.
+if source "$(dirname "$(readlink -f "$0")")/trace-call.sh" 2>/dev/null; then
+  if [ -n "$1" ] && [ "$1" != "--slow" ]; then trace_call read-aloud.sh "" "$@"   # no reading: stdin is not touched
+  else
+    trace_head=""
+    if trace_in="$(mktemp 2>/dev/null)" && cat > "$trace_in"; then
+      exec < "$trace_in"; trace_head="$(head -c 400 "$trace_in")"; rm -f "$trace_in"
+    fi
+    trace_call read-aloud.sh "$trace_head" "$@"
+  fi
+fi
+
+# With a message relay running, say.js returns as soon as the relay has queued the line. This waits until
+# the relay has spoken it (nothing playing or waiting; another session's line may delay it), so the pauses
+# of a slow reading and the order of paragraphs hold. Without a relay it returns at once.
+relay_wait() {
+  [ -S "$relay_sock" ] || return 0
+  local reply end=$((SECONDS + 300))
+  while [ "$SECONDS" -lt "$end" ]; do
+    reply=$(node "$relay_send" status 2>/dev/null) || return 0
+    [ -n "$reply" ] || return 0
+    case "$reply" in *'"waiting":0,"playing":null'*) return 0 ;; esac
+    sleep 0.2 & wait $!
+  done
+}
+
+case "$1" in
+  ''|--stop|--again|--slow) ;;
+  -h|--help) sed -n '2,/^root=/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; exit 0 ;;
+  *) echo "read-aloud.sh: unknown option $1; nothing was read (the text comes on standard input)" >&2; exit 2 ;;
+esac
 if [ "$1" = "--stop" ]; then
   [ -f "$pidfile" ] && pkill -TERM -g "$(cat "$pidfile")" 2>/dev/null
   # The speaker in progress runs in a group of its own (see below), so it is ended by name.
   [ -f "$pidfile.playing" ] && kill -TERM -- "-$(cat "$pidfile.playing" 2>/dev/null)" 2>/dev/null
   "$(dirname "$0")/narrate.sh" --stop > /dev/null 2>&1   # the lines of a narrated task, and its countdown
+  node "$relay_send" stop > /dev/null 2>&1   # the relay's waiting readings and the one it plays
   rm -f "$pidfile" "$pidfile.playing"; echo "stopped"; exit 0
 fi
 if [ "$1" = "--again" ]; then
@@ -70,9 +106,9 @@ speak() {
       *) ;;  # "current" or unknown: the voice as it is now
     esac
   fi
-  node "$say" --origin "${ADJUTANT_ORIGIN:-owner}" --no-play "${lead[@]}" "$text" || { echo "could not prepare a paragraph" >&2; para=""; return; }
-  [ -n "$playing" ] && wait "$playing"
-  node "$say" --origin "${ADJUTANT_ORIGIN:-owner}" "${lead[@]}" "${about[@]}" "$text" & playing=$!   # already prepared, so this only plays it
+  node "$say" --origin "${ADJUTANT_ORIGIN:-owner}" --no-play "${lead[@]}" -- "$text" || { echo "could not prepare a paragraph" >&2; para=""; return; }
+  [ -n "$playing" ] && { wait "$playing"; relay_wait; }
+  node "$say" --origin "${ADJUTANT_ORIGIN:-owner}" --kind reading "${lead[@]}" "${about[@]}" -- "$text" & playing=$!   # already prepared, so this only plays it
   echo "$playing" > "$pidfile.playing"
   printf '%s\n\n' "$whole" >> "$last"
   count=$((count + 1)); para=""
@@ -99,12 +135,12 @@ slow_reading() {
     if [ "$count" -eq 0 ]; then lead=(--double-beep)
     elif [ -n "$newpara" ]; then lead=(--blip)
     else lead=(--plain); fi
-    ADJUTANT_RELAY=off node "$say" --origin "${ADJUTANT_ORIGIN:-owner}" --no-play "${lead[@]}" "$text" || { echo "could not prepare a line" >&2; continue; }
-    [ -n "$playing" ] && wait "$playing"
+    node "$say" --origin "${ADJUTANT_ORIGIN:-owner}" --no-play "${lead[@]}" -- "$text" || { echo "could not prepare a line" >&2; continue; }
+    [ -n "$playing" ] && { wait "$playing"; relay_wait; }
     [ -n "$pause" ] && { sleep "$pause" & wait $!; }   # wait, so a stop ends the pause at once
     # A spoken stop in voice mode ends the reading between lines.
     if [ -x "$voice" ] && "$voice" stop-requested 2>/dev/null; then echo "stopped by voice"; break; fi
-    ADJUTANT_RELAY=off node "$say" --origin "${ADJUTANT_ORIGIN:-owner}" "${lead[@]}" "${about[@]}" "$text" & playing=$!
+    node "$say" --origin "${ADJUTANT_ORIGIN:-owner}" --kind reading "${lead[@]}" "${about[@]}" -- "$text" & playing=$!
     echo "$playing" > "$pidfile.playing"
     printf '%s\n' "$whole" >> "$last"
     count=$((count + 1))
@@ -114,7 +150,7 @@ slow_reading() {
       newpara=""; [ "$kind" = hard ] && pause="${ADJUTANT_SLOW_HARD_PAUSE:-7}" || pause="${ADJUTANT_SLOW_PAUSE:-2.5}"
     fi
   done
-  [ -n "$playing" ] && wait "$playing"
+  [ -n "$playing" ] && { wait "$playing"; relay_wait; }
   echo "read $count line(s) aloud, slowly"
   exit 0
 }
@@ -124,5 +160,5 @@ while IFS= read -r line || [ -n "$line" ]; do
   if [ -z "${line//[[:space:]]/}" ]; then speak; else para="${para:+$para }$line"; fi
 done
 speak
-[ -n "$playing" ] && wait "$playing"
+[ -n "$playing" ] && { wait "$playing"; relay_wait; }
 echo "read $count paragraph(s) aloud"

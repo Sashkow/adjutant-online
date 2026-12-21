@@ -149,6 +149,31 @@ function sessionTopic(transcriptPath, tailBytes = 2_000_000) {
   } catch { return ''; }
 }
 
+/**
+ * How many tokens the session's context holds, from the last usage record of the transcript: the three input
+ * figures added up. Undefined if the transcript cannot be read or holds no usage record. Only the end is read.
+ */
+function contextTokens(transcriptPath, tailBytes = 2_000_000) {
+  try {
+    const size = fs.statSync(transcriptPath).size;
+    const start = Math.max(0, size - tailBytes);
+    const buffer = Buffer.alloc(size - start);
+    const fd = fs.openSync(transcriptPath, 'r');
+    try { fs.readSync(fd, buffer, 0, buffer.length, start); } finally { fs.closeSync(fd); }
+    const lines = buffer.toString('utf8').split('\n');
+    for (let i = lines.length - 1; i >= 0; i--) {
+      if (!lines[i].includes('"usage"')) continue;
+      let entry;
+      try { entry = JSON.parse(lines[i]); } catch { continue; } // the cut-off first line
+      const u = entry.type === 'assistant' && entry.message && entry.message.usage;
+      if (!u || entry.isSidechain) continue;
+      const total = (Number(u.input_tokens) || 0) + (Number(u.cache_read_input_tokens) || 0) + (Number(u.cache_creation_input_tokens) || 0);
+      if (total > 0) return total;
+    }
+  } catch { /* unreadable transcript */ }
+  return undefined;
+}
+
 /** A reading leaves a marker for its folder here, so the turn that started it is not announced over it. */
 const QUIET_DIR = path.join(path.dirname(EVENTS_DIR), 'quiet');
 const QUIET_MAX_AGE_MS = 30_000;
@@ -167,7 +192,7 @@ function takeQuiet(cwd, now = Date.now(), dir = QUIET_DIR) {
   } catch { return false; }
 }
 
-module.exports = { EVENTS_DIR, SETTINGS, QUIET_MAX_AGE_MS, installed, install, remove, lastAssistantText, turnSeconds, peerOfTurn, announcesTurn, voiceModeActive, takeQuiet, sessionTopic };
+module.exports = { EVENTS_DIR, SETTINGS, QUIET_MAX_AGE_MS, installed, install, remove, lastAssistantText, turnSeconds, peerOfTurn, announcesTurn, voiceModeActive, takeQuiet, sessionTopic, contextTokens };
 
 if (require.main === module) {
   const action = process.argv[2];

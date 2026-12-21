@@ -8,6 +8,17 @@ v = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(v)
 
 
+class LoudEnd(unittest.TestCase):
+    def test_sound_still_playing_is_not_over(self):
+        self.assertFalse(v.loud_ended(100.0, 110.0, 111.0))
+
+    def test_quiet_for_over_two_seconds_is_over_even_if_the_monitor_sends_nothing(self):
+        self.assertTrue(v.loud_ended(100.0, 110.0, 112.5))
+
+    def test_no_sound_marked_is_not_an_end(self):
+        self.assertFalse(v.loud_ended(None, 0.0, 1000.0))
+
+
 class PhraseEnd(unittest.TestCase):
     def ends(self, quiet, total, gated=0.0):
         return v.phrase_ends(quiet, total, gated, 2.5, 120)

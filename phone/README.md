@@ -35,7 +35,7 @@ The laptop must be on, awake and online, with the Funnel running.
 In a chat in the Project:
 
 - `say Task complete.` and `say Збірку завершено.`: spoken word for word.
-- `spell Task lint failed with exit code 9.`: expected wording "Priority alert! Code check task failed. Exit code number nine."
+- `spell Task lint failed with exit code 9.`: expected wording "Code check task failed. Exit code number nine."
 - `spell` alone: reads your previous reply.
 
 Tap Play on the player. The first reply after the laptop starts may take a few seconds longer while the voice model loads.

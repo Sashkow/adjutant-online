@@ -33,7 +33,7 @@ _spec.loader.exec_module(vt)
 CACHE = vt.CACHE
 REQUEST = os.path.join(CACHE, 'open-request.json')
 RESULT = os.path.join(CACHE, 'open-result.json')
-CLAIM_WAIT = 3            # seconds for an open window to take the request
+CLAIM_WAIT = 10           # seconds for an open window to take the request and place its tab
 NEW_WINDOW_WAIT = 30      # seconds for a new window's extension to start the terminal
 NEW_WINDOW_VALIDITY = 60  # seconds a request stays valid once a new window is being opened
 DEFAULT_WAIT = 30         # seconds for the session to register after the terminal starts
