@@ -18,6 +18,7 @@ import { ensureWordList } from '../tts/wordlist';
 import { createPiper, type PiperDeps } from '../tts/engines/piper';
 import { checkSha256, expectedSha256, modelFileName } from '../tts/engines/checksums';
 import { createBilingual } from '../tts/engines/ukrainian';
+import { ukrainianWords } from './ukrainian-words';
 import { WHERE_WAS_I } from './interrupt';
 import { Turn } from './turn';
 
@@ -121,9 +122,12 @@ export async function renderToFile(text: string, settings: Settings, onProgress:
   text = prepareSpeech(markNewTerms(text), pathContext(position));
   if (lead !== 'intro') settings = { ...settings, introLevel: 0 };
   mkdirSync(SPOKEN_DIR, { recursive: true });
-  const key = createHash('sha1').update(JSON.stringify([VOICE_VERSION, text, preparedStamp(text), settings, ...(lead === 'intro' ? [] : [lead === 'double-beep' ? 'double-beep-3' : lead === 'comlink' ? 'comlink-2' : lead]), ...(tailBlip ? ['tail-blip'] : [])])).digest('hex');
+  // dist-cli/say.js sits one folder below the project root.
+  const words = ukrainianWords(CACHE_DIR, join(dirname(fileURLToPath(import.meta.url)), '..'));
+  const key = createHash('sha1').update(JSON.stringify([VOICE_VERSION, text, preparedStamp(text), words?.stamp(text) ?? '', settings, ...(lead === 'intro' ? [] : [lead === 'double-beep' ? 'double-beep-3' : lead === 'comlink' ? 'comlink-2' : lead]), ...(tailBlip ? ['tail-blip'] : [])])).digest('hex');
   const file = join(SPOKEN_DIR, `${key}.wav`);
-  if (existsSync(file)) return file;
+  // A raw-voice request (scripts/shape-line.py, scripts/kneighbour-voice.py) needs the line synthesised, so it skips the kept copy.
+  if (existsSync(file) && !process.env.ADJUTANT_RAW_DIR) return file;
 
   const paragraphs = splitParagraphs(text.trim());
   const { sentences, blipBefore, leadBlip, distinct } = splitAtNewTerms(paragraphs.sentences, paragraphs.startsParagraph);
@@ -147,7 +151,7 @@ export async function renderToFile(text: string, settings: Settings, onProgress:
       return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
     },
   };
-  const engine = createBilingual(deps, createPiper(deps, null));
+  const engine = createBilingual(deps, createPiper(deps, null), words);
   await engine.load(onProgress);
 
   const opts = synthOptions(settings);
@@ -208,6 +212,7 @@ export async function renderToFile(text: string, settings: Settings, onProgress:
   writeFileSync(`${file}.part`, Buffer.from(encodeWav(rendered, RENDER_SAMPLE_RATE)));
   renameSync(`${file}.part`, file);
   prune();
+  words?.learnAfter(marks.seconds);
   return file;
 }
 

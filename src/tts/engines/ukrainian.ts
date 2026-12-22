@@ -35,8 +35,30 @@ interface UkConfig {
   phoneme_id_map: Record<string, number[]>;
 }
 
+/**
+ * A Ukrainian word met inside English, and what the speaker already has for it.
+ * Supplied by the command-line speaker (src/node/ukrainian-words.ts); the page has none, and
+ * there every Ukrainian word keeps the Ukrainian voice.
+ */
+export interface UkrainianWords {
+  /**
+   * What to say for `text`, best first: an English-voice spelling that the recogniser
+   * understood, or a recording of the word in the Adjutant's own voice (scripts/kneighbour-voice.py).
+   * Null when there is neither yet: the Ukrainian voice says it, and the word is noted for later.
+   */
+  lookup(text: string): { say: string } | { samples: Float32Array; sampleRate: number } | null;
+  /** The Ukrainian voice said `text` inside English: the speaker makes the other two versions afterwards. */
+  heard(text: string): void;
+}
+
+/** A sentence that is mostly English: its Ukrainian words are names or terms dropped into English speech. */
+export function englishContext(runs: Array<{ lang: 'uk' | 'en'; text: string }>): boolean {
+  const count = (lang: 'uk' | 'en') => runs.filter((r) => r.lang === lang).reduce((n, r) => n + r.text.split(/\s+/).length, 0);
+  return count('en') > count('uk');
+}
+
 /* eslint-disable @typescript-eslint/no-explicit-any */
-export function createBilingual(deps: PiperDeps, english: Engine): Engine {
+export function createBilingual(deps: PiperDeps, english: Engine, words?: UkrainianWords): Engine {
   const { ort } = deps;
   let progress: (loaded: number, total: number) => void = () => {};
   let ukrainian: Promise<{ config: UkConfig; session: any; stress: StressDictionary | null }> | null = null;
@@ -95,10 +117,21 @@ export function createBilingual(deps: PiperDeps, english: Engine): Engine {
       const end = /[.!?]["')\]»]?$/.test(sentence.trim()) ? sentence.trim().replace(/["')\]»]$/, '').slice(-1) : '.';
       const pieces: Float32Array[] = [];
       let sampleRate = 22050;
+      const known = words && englishContext(runs) ? words : undefined;
       for (let i = 0; i < runs.length; i++) {
         const last = i === runs.length - 1;
         if (runs[i].lang === 'uk') {
-          pieces.push(await speakUkrainian(runs[i].text, last ? end : ',', rate));
+          const found = known?.lookup(runs[i].text);
+          if (found && 'say' in found) {
+            // The English voice, spelled the way the recogniser understood as this word.
+            const out = await english.synth(found.say + (last ? end : ','), rate);
+            pieces.push(trimSilence(out.samples, out.sampleRate));
+          } else if (found && found.sampleRate === sampleRate) {
+            pieces.push(found.samples);
+          } else {
+            pieces.push(await speakUkrainian(runs[i].text, last ? end : ',', rate));
+            known?.heard(runs[i].text);
+          }
         } else {
           // A bare English word or two: spoken as a short statement of its own.
           const out = await english.synth(runs[i].text.replace(/[\s,;:.!?]+$/, '') + (last ? end : ','), rate);
